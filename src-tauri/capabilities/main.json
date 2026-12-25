@@ -1,0 +1,13 @@
+{
+  "identifier": "main",
+  "description": "The local interface can select files and control its own window.",
+  "windows": ["main"],
+  "permissions": [
+    "core:default",
+    "dialog:allow-open",
+    "dialog:allow-message",
+    "core:window:allow-destroy",
+    "core:window:allow-set-always-on-top",
+    "core:window:allow-set-size"
+  ]
+}
