@@ -3,6 +3,8 @@ import { invoke } from '@tauri-apps/api/core'
 import { open } from '@tauri-apps/plugin-dialog'
 import { FolderOpen, X } from 'lucide-react'
 import { speechDefaults } from './voice'
+import { SpeechSettings } from './SpeechSettings'
+import { engineInfo } from './sherpa'
 import type { Meta } from './api'
 
 const key = 'desktop.preferences.v2'
@@ -106,6 +108,8 @@ export function PreferencesDialog({
   }
   async function commit() {
     try {
+      if (voice.mode === 'sherpa' && !(await engineInfo()).models)
+        throw Error('请先下载本地语音模型，安装完成后再保存')
       if (voice.mode === 'local' && (!voice.executable.trim() || !voice.modelPath.trim()))
         throw Error('请选择程序与模型')
       if (voice.mode === 'api') {
@@ -291,6 +295,7 @@ export function PreferencesDialog({
           识别方式
           <select value={voice.mode} onChange={(e) => change({ mode: e.target.value })}>
             <option value="off">关闭</option>
+            <option value="sherpa">本地 Sherpa-ONNX · 流式</option>
             <option value="local">本地 whisper.cpp</option>
             <option value="api">转写接口</option>
           </select>
@@ -312,6 +317,9 @@ export function PreferencesDialog({
           </select>
         </label>
       </div>
+      {voice.mode === 'sherpa' && (
+        <SpeechSettings device={voice.device} select={(device) => change({ device })} />
+      )}
       {voice.mode === 'local' && (
         <>
           <label>
@@ -377,7 +385,8 @@ export function PreferencesDialog({
             {voice.autoSend
               ? '只发送本次语音，保留已有草稿。任务进行中将追加，目标变化时转为草稿。'
               : '转写结果写入草稿，确认后再发送。'}
-            单次最长 90 秒，Esc 取消。
+            {voice.mode === 'sherpa' ? '支持连续听写，停止录音后统一提交。' : '单次最长 90 秒。'}Esc
+            取消。
           </small>
         </>
       )}

@@ -35,7 +35,7 @@ export const sha = (path) => createHash('sha256').update(readFileSync(path)).dig
 function verify(file, digest) {
   if (sha(file) !== digest) throw Error('Checksum mismatch: ' + basename(file))
 }
-function download(url, file, digest) {
+export function download(url, file, digest) {
   if (!existsSync(file)) {
     const tmp = file + '.part'
     run('curl.exe', [

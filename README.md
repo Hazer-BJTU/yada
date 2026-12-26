@@ -22,11 +22,21 @@ Windows 需要 WebView2 和 [Visual C++ v14 x64 运行库](https://learn.microso
 - 追加的消息在当前步骤结束后合入同一任务。可以取消整轮，未确认的输入不会自动重发。
 - 「桌面偏好」可分别调节助手大小（50%–300%）、对话宽度（340–800）和高度（360–960），保存后生效。尺寸按 Windows 显示缩放换算，超出可用工作区时会自动适配。展开的对话在发送、审批和执行任务时保持可见，可能出现在截图中。自动避让只在调用截图或键鼠工具时隐藏人物，对话不受影响。
 - 通过「桌面权限」调整截图、鼠标和键盘。Hub 须允许会话授权，模型配置须支持对应的桌面工具。空闲时点「保存并重启」会等待当前 Worker 停止，保存权限并重新启动。无法验证启动目标的外部会话需要从 Hub 手动重启。
-- 语音输入默认关闭。本地模式选择自装的 [whisper.cpp](https://github.com/ggml-org/whisper.cpp) 的 `whisper-cli.exe` 与兼容模型。接口模式使用支持 multipart WAV 的 `/v1/audio/transcriptions` 完整地址，支持 HTTPS 和本机 HTTP。密钥只保留在内存中。单次录音最长 90 秒。默认直接发送本次转写结果，保留原草稿，若当前任务支持追加则合入该任务。目标任务变化或不能发送时仅写入草稿。可以在偏好中关闭直发。
+- 听写结束后默认只发送本次语音，保留原草稿。当前任务支持追加时可继续补充要求。目标任务变化或不能发送时仅写入草稿。可在偏好中关闭直发。
 - 启用语音后，按 `Ctrl+Alt+V` 开始或结束录音，或按住 `Ctrl+Alt+R` 说话、松开提交。录音中按 `Esc` 取消，切换会话或收起对话也会取消听写。「桌面偏好 → 全局快捷键」可自定义这些组合，以及取消听写、打开主面板的按键。键盘提交也可改成 `Ctrl+Enter`。
-- 「助手形象 → 本机图片」可导入每张不超过 4 MiB 的 PNG / WebP。只需一张站姿图，其余姿态可选。自定义图片保存在本机 WebView2 数据库中。
+
+### 本地流式听写
+
+语音默认关闭。在「桌面偏好 → 语音输入」选择「本地 Sherpa-ONNX · 流式」，点「下载模型」（约 622 MB，安装后约 355 MB），保存即可。程序启用时预热并常驻，按键录音时才使用麦克风。关闭语音或切换识别方式会释放进程。识别期间音频只在本机内存中处理，发送给会话的是文字。
+
+- [Zipformer Small 中英双语](https://k2-fsa.github.io/sherpa/onnx/pretrained_models/online-transducer/zipformer-transducer-models.html) 边说边显示，Silero VAD 按停顿分段，[SenseVoice Small INT8](https://k2-fsa.github.io/sherpa/onnx/sense-voice/pretrained.html) 在 CPU 上逐段校正并加标点。支持长时间听写，停顿不会提交，松键或停止时统一发送。
+- 可选「下载 CUDA」（约 1.45 GB，需支持 CUDA 13 的 NVIDIA 驱动）。自动模式优先使用显卡做实时预览。预热和录音结束时检查识别进程的专用显存，预留余量后超过 500 MB 预算或无法确认 GPU 可用时回退至 CPU。首次预热可能需要数十秒，显存预算不限制瞬时峰值。
+- 下载自 Sherpa-ONNX 官方发布和 NVIDIA 的 PyPI 包，按 [清单](asr/assets.json) 校验 SHA-256。离线安装时将对应组的原始文件按原名放入 `%LOCALAPPDATA%\io.github.hazer-bjtu.yada\speech\downloads`，再点下载。重分发前请核对各模型及依赖许可。
+- 仍可选本机 [whisper.cpp](https://github.com/ggml-org/whisper.cpp) 的 `whisper-cli.exe` 和模型，或支持 multipart WAV 的 `/v1/audio/transcriptions` 接口。两者单次限 90 秒。接口模式会上传录音，仅支持 HTTPS 或本机 HTTP，密钥只保留在内存中。
 
 ## 助手形象
+
+- 「助手形象 → 本机图片」可导入每张不超过 4 MiB 的 PNG / WebP。只需一张站姿图，其余姿态可选。自定义图片保存在本机 WebView2 数据库中。
 
 人物使用 Windows 原生逐像素透明窗口，首次启动在屏幕右下角显示 Q 版形象。鼠标悬停时可以开关对话、打开主面板、手动更换待机姿态或隐藏人物。托盘可以恢复人物或单独开启人物鼠标穿透。收起主面板到托盘后，人物和对话仍可使用。退出应用时所有窗口一起关闭。
 
@@ -55,10 +65,12 @@ Windows 需要 WebView2 和 [Visual C++ v14 x64 运行库](https://learn.microso
 
 | 命令 | 产物 |
 | --- | --- |
-| `npm run build` / `npm run build:no-whale` | `src-tauri/target/release/` 下的独立客户端 EXE |
+| `npm run build` / `npm run build:no-whale` | `src-tauri/target/release/` 下的客户端 EXE 和 `asr/` 目录 |
 | `npm run package:windows` | 含运行时和两位角色的完整包 |
 | `npm run package:windows:no-whale` | 含运行时、仅默认角色的完整包 |
 | `npm run package:client` | 连接外部 Hub 的轻量包 |
+
+开发与构建自动执行 `npm run asr:prepare`，编译独立的 Rust 识别进程并准备 [Sherpa-ONNX 2.0.4](https://github.com/k2-fsa/sherpa-onnx/releases/tag/v2.0.4) CPU 运行库。请保留 EXE 旁的 `asr/` 目录及其中的许可文件。
 
 发布命令在 `build/windows/` 生成当前用户 NSIS 安装程序、便携 ZIP 和 SHA-256 清单。可加 `-- --portable-only` 只生成 ZIP。构建时使用 Windows 自带的 curl 和 tar，首次按需下载依赖。程序使用系统 WebView2，不附带浏览器内核、转写模型、密钥或可选的 Python PTC 环境。签名和对外发布单独处理。
 

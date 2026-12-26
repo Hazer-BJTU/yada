@@ -183,6 +183,18 @@ header {
 .chat-hint.row {
   display: flex;
 }
+.speech-preview {
+  flex: none;
+  max-height: min(16vh, 96px);
+  overflow: auto;
+  overflow-wrap: anywhere;
+  padding: 7px 10px;
+  border-left: 2px solid var(--accent);
+  background: var(--wash);
+  line-height: 1.5;
+  font-size: 14px;
+  scrollbar-width: thin;
+}
 .chat .message.user {
   background: #eff2f6;
   color: #1b2230;
@@ -328,6 +340,13 @@ header {
 }
 .preferences small {
   margin-top: 8px;
+}
+.speech-settings .row {
+  margin-top: 10px;
+  font-size: 13px;
+}
+.speech-settings small {
+  overflow-wrap: anywhere;
 }
 .settings-pair {
   display: grid;

@@ -1,0 +1,146 @@
+import { Channel, invoke } from '@tauri-apps/api/core'
+import { Transcript, type Segment } from './transcript'
+import type { Speech } from './voice'
+
+export type EngineInfo = {
+  models: boolean
+  cuda: boolean
+  preparing: boolean
+  device?: 'cpu' | 'cuda'
+  bytes?: number
+  note?: string
+}
+export const engineInfo = () => invoke<EngineInfo>('asr_info')
+export function configureSpeech(options: Speech) {
+  return invoke<void>('asr_configure', {
+    mode: options.mode === 'sherpa' ? options.device : 'off',
+    language: options.language,
+  })
+}
+export type InstallProgress = { percent: number; unpacking: boolean }
+export function installSpeech(cuda: boolean, update: (value: InstallProgress) => void) {
+  const progress = new Channel<InstallProgress>()
+  progress.onmessage = update
+  return invoke<void>('asr_install', { cuda, progress })
+}
+
+type Recognition = Segment | { kind: 'done'; reconfigure?: boolean } | { kind: 'error'; text: string }
+export type Capture = { finish: () => void; cancel: () => void }
+
+export function streamSpeech(
+  media: MediaStream,
+  options: Speech,
+  preview: (text: string) => void,
+  stopped: () => void,
+  complete: (text: string) => void,
+  fail: (message: string) => void,
+): Capture {
+  const id = crypto.randomUUID()
+  const transcript = new Transcript()
+  const events = new Channel<Recognition>()
+  const context = new AudioContext({ sampleRate: 16000 })
+  const source = context.createMediaStreamSource(media)
+  let node: AudioWorkletNode | undefined
+  let active = true
+  let finishing = false
+  let started = false
+  let pending = 0
+  let timer: number | undefined
+  const warming = window.setTimeout(() => {
+    if (active && !started) preview('正在预热识别器，已采集的语音将自动处理…')
+  }, 550)
+  const input = (op: string, data?: string) => invoke<void>('asr_input', { id, op, data })
+  function closeMic() {
+    media.getTracks().forEach((track) => track.stop())
+    source.disconnect()
+    node?.disconnect()
+    node?.port.close()
+    if (context.state !== 'closed') void context.close()
+  }
+  function cancel() {
+    if (!active) return
+    active = false
+    clearTimeout(warming)
+    clearTimeout(timer)
+    closeMic()
+    if (started) void input('cancel').catch(() => {})
+  }
+  function error(cause: unknown) {
+    if (!active) return
+    cancel()
+    fail('本地识别失败。' + String(cause))
+  }
+  events.onmessage = (event) => {
+    if (!active) return
+    if (event.kind === 'error') return error(event.text)
+    if (event.kind === 'done') {
+      active = false
+      clearTimeout(timer)
+      closeMic()
+      if (event.reconfigure) void configureSpeech(options).catch(() => {})
+      const text = transcript.result()
+      if (!text) fail('未识别到语音')
+      else complete(text)
+      return
+    }
+    transcript.update(event)
+    preview(transcript.preview())
+  }
+
+  // Start capture immediately, even during CUDA cold start. Serialize writes
+  // so the end fence cannot overtake the last (possibly short) PCM frame.
+  let tail = configureSpeech(options)
+    .then(async () => {
+      if (!active) return
+      await invoke('asr_start', { id, events })
+      started = true
+      clearTimeout(warming)
+      if (active) preview('')
+      if (!active) await input('cancel')
+    })
+    .catch(error)
+  function enqueue(frame: Int16Array | null) {
+    if (!active) return
+    if (++pending > 950) return error('识别进程长时间没有响应')
+    if (frame === null) {
+      closeMic()
+      clearTimeout(timer)
+    }
+    tail = tail
+      .then(async () => {
+        pending--
+        if (!active) return
+        if (frame) await input('audio', btoa(String.fromCharCode(...new Uint8Array(frame.buffer))))
+        else {
+          timer = window.setTimeout(() => error('等待最后一句超时'), 30000)
+          await input('finish')
+        }
+      })
+      .catch(error)
+  }
+  function finish() {
+    if (!active || finishing) return
+    finishing = true
+    stopped()
+    timer = window.setTimeout(() => error('无法结束录音'), 3000)
+    node?.port.postMessage('finish')
+  }
+  for (const track of media.getAudioTracks()) track.onended = () => error('麦克风已断开')
+  void (async () => {
+    if (context.sampleRate !== 16000 || !context.audioWorklet) throw Error('当前 WebView2 不支持实时采集')
+    await context.audioWorklet.addModule('/speech-worklet.js')
+    if (!active) return
+    node = new AudioWorkletNode(context, 'speech-capture', {
+      channelCount: 1,
+      channelCountMode: 'explicit',
+      numberOfOutputs: 1,
+      outputChannelCount: [1],
+    })
+    node.onprocessorerror = () => error('音频采集意外终止')
+    node.port.onmessage = (e: MessageEvent<Int16Array | null>) => enqueue(e.data)
+    source.connect(node).connect(context.destination)
+    await context.resume()
+    if (finishing) node.port.postMessage('finish')
+  })().catch(error)
+  return { finish, cancel }
+}

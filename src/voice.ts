@@ -2,9 +2,11 @@ import { useEffect, useRef, useState } from 'react'
 import { invoke } from '@tauri-apps/api/core'
 import type { Conversation } from './conversation'
 import { deliverSpeech } from './dictation'
+import { configureSpeech, streamSpeech, type Capture } from './sherpa'
 
 export const speechDefaults = {
   mode: 'off',
+  device: 'auto',
   autoSend: true,
   language: 'auto',
   executable: '',
@@ -16,12 +18,19 @@ export const speechDefaults = {
 export type Speech = typeof speechDefaults
 export type Dictation = {
   stage: 'idle' | 'requesting' | 'recording' | 'transcribing'
+  preview?: string
   toggle: (chat: Conversation, hold?: boolean) => void
   release: () => void
   cancel: () => void
 }
 
-type Recording = { target: string; hold: boolean; recorder?: MediaRecorder; timer?: number }
+type Recording = {
+  target: string
+  hold: boolean
+  recorder?: MediaRecorder
+  timer?: number
+  capture?: Capture
+}
 
 async function wave(blob: Blob) {
   const decoder = new OfflineAudioContext(1, 1, 16000)
@@ -58,21 +67,34 @@ export function useVoice(
   fail: (error: string) => void,
 ): Dictation {
   const [stage, setStage] = useState<Dictation['stage']>('idle')
+  const [preview, setPreview] = useState('')
   const active = useRef<Recording | null>(null)
   function cancel() {
     const job = active.current
     active.current = null
     clearTimeout(job?.timer)
+    job?.capture?.cancel()
+    setPreview('')
     if (job?.recorder) {
       if (job.recorder.state === 'recording') job.recorder.stop()
       job.recorder.stream.getTracks().forEach((track) => track.stop())
     }
     setStage('idle')
   }
-  useEffect(() => cancel, [view])
+  useEffect(() => cancel, [view, options])
+  useEffect(() => {
+    let current = true
+    void configureSpeech(options).catch((e) => {
+      if (current) fail('本地语音启动失败。' + String(e))
+    })
+    return () => {
+      current = false
+    }
+  }, [options])
   function release() {
     const job = active.current
     if (!job?.hold) return
+    if (job.capture) return job.capture.finish()
     if (!job.recorder) cancel()
     else if (job.recorder.state === 'recording') job.recorder.stop()
   }
@@ -82,6 +104,7 @@ export function useVoice(
       return
     }
     if (active.current) {
+      if (!hold && active.current.capture) return active.current.capture.finish()
       if (!hold && active.current.recorder?.state === 'recording') active.current.recorder.stop()
       return
     }
@@ -96,6 +119,30 @@ export function useVoice(
       })
       if (active.current !== job) {
         stream.getTracks().forEach((t) => t.stop())
+        return
+      }
+      if (options.mode === 'sherpa') {
+        job.capture = streamSpeech(
+          stream,
+          options,
+          (text) => {
+            if (active.current === job) setPreview(text)
+          },
+          () => {
+            if (active.current === job) setStage('transcribing')
+          },
+          (text) => {
+            if (active.current !== job) return
+            cancel()
+            deliverSpeech(chat, job.target, text, options.autoSend)
+          },
+          (message) => {
+            if (active.current !== job) return
+            cancel()
+            fail(message)
+          },
+        )
+        setStage('recording')
         return
       }
       const recorder = new MediaRecorder(stream)
@@ -142,5 +189,5 @@ export function useVoice(
       }
     }
   }
-  return { stage, toggle, release, cancel }
+  return { stage, preview, toggle, release, cancel }
 }

@@ -9,6 +9,7 @@ import {
 } from 'node:fs'
 import { join, relative, resolve } from 'node:path'
 import { root, run, prepare, version, sha, verifyRuntime } from './windows-runtime.mjs'
+import { stageAsr } from './windows-asr.mjs'
 
 if (process.platform !== 'win32' || process.arch !== 'x64') throw Error('Windows x64 only')
 const option = (flag) => process.argv.includes(flag)
@@ -57,12 +58,14 @@ const embedded = verifyIcon(exe).toString('latin1')
 const web = join(root, whale ? 'dist' : 'dist-no-whale', 'assets')
 const assets = readdirSync(web)
 if (
+  !embedded.includes('speech-worklet.js') ||
   !assets.every((name) => embedded.includes('assets/' + name)) ||
   assets.filter((name) => name.endsWith('.png')).length !== (whale ? 8 : 4)
 )
   throw Error('Desktop and UI builds do not match')
 const resources = join(stage, 'resources')
 mkdirSync(resources)
+stageAsr(resources)
 copyFileSync(join(root, 'packaging/WINDOWS.txt'), join(resources, 'WINDOWS.txt'))
 if (whale)
   copyFileSync(join(root, 'artwork/deepseek-whale/CREDITS.txt'), join(resources, 'WHALE-CREDITS.txt'))

@@ -160,6 +160,7 @@ export function Chat({
   focus,
   ctrlEnter,
   autoSend,
+  preview,
   close,
   manage,
   drag,
@@ -167,6 +168,7 @@ export function Chat({
   focus: number
   ctrlEnter: boolean
   autoSend: boolean
+  preview: string
   close: () => void
   manage: () => void
   drag: () => void
@@ -384,6 +386,17 @@ export function Chat({
         </div>
       )}
 
+      {voice !== 'idle' && preview && (
+        <div
+          className="speech-preview"
+          aria-label="实时听写"
+          ref={(el) => {
+            if (el) el.scrollTop = el.scrollHeight
+          }}
+        >
+          {preview}
+        </div>
+      )}
       {voice !== 'idle' && (
         <div className="chat-hint row">
           <small>{voice === 'recording' ? '录音中 · ' + voiceHint : voiceLabels[voice]}</small>

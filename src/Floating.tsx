@@ -191,6 +191,13 @@ export function useDesktopAssistant(
     }
   }, [])
   const choiceKey = JSON.stringify(choices)
+  // Preview updates do not need the history, tool calls or window geometry.
+  useEffect(() => {
+    if (opened)
+      void win
+        .emitTo('conversation', 'speech-preview', { owner: editor.owner, text: voice.preview })
+        .catch(report)
+  }, [opened, editor.owner, voice.preview])
   useEffect(() => {
     if (listening) void publish().catch(report)
   }, [listening, opened, version, chat, sessions, choiceKey, prefs, voice.stage, focus])
@@ -207,6 +214,15 @@ const request = (action: Action) => win.emitTo('main', 'companion-action', actio
 
 export function ConversationWindow() {
   const [view, setView] = useState<View>()
+  const [preview, setPreview] = useState<{ owner: string; text: string }>()
+  useEffect(() => {
+    const binding = win.listen<{ owner: string; text: string }>('speech-preview', ({ payload }) =>
+      setPreview(payload),
+    )
+    return () => {
+      void binding.then((off) => off())
+    }
+  }, [])
   const [error, fail] = useState('')
   const lastFocus = useRef(0)
   const [relayout, update] = useState(0)
@@ -319,6 +335,7 @@ export function ConversationWindow() {
       focus={view.focus}
       ctrlEnter={view.sendKey === 'ctrl'}
       autoSend={view.autoSend}
+      preview={preview?.owner === chat.owner ? preview.text : ''}
       dispatch={(command) => request({ owner: chat.owner, target: chat.target, command })}
       close={() => void request('close')}
       manage={() => void request('open')}

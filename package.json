@@ -1,6 +1,6 @@
 {
   "name": "yada-desktop",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "private": true,
   "description": "YADA — Yet Another Desktop Agent",
   "type": "module",
@@ -9,11 +9,12 @@
   },
   "scripts": {
     "dev": "tauri dev",
-    "dev:web": "vite",
+    "dev:web": "npm run asr:prepare && vite",
     "build": "tauri build --no-bundle",
     "build:no-whale": "tauri build --no-bundle --config src-tauri/no-whale.json",
-    "build:web": "tsc --noEmit && vite build",
-    "build:web:no-whale": "tsc --noEmit && vite build --mode no-whale",
+    "build:web": "npm run asr:prepare && tsc --noEmit && vite build",
+    "build:web:no-whale": "npm run asr:prepare && tsc --noEmit && vite build --mode no-whale",
+    "asr:prepare": "node scripts/windows-asr.mjs",
     "test": "node --experimental-transform-types --test tests/*.test.ts",
     "test:runtime": "node --experimental-transform-types scripts/check-runtime.mjs",
     "runtime:prepare": "node scripts/windows-runtime.mjs",

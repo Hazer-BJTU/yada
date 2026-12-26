@@ -1,0 +1,106 @@
+{
+  "models": [
+    {
+      "url": "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-streaming-zipformer-small-bilingual-zh-en-2023-02-16.tar.bz2",
+      "size": 458187351,
+      "sha": "2b7c63322b32e5e0f2526043a1103366119ca58dd615cd7105a37c01db9553d7",
+      "prefix": "sherpa-onnx-streaming-zipformer-small-bilingual-zh-en-2023-02-16",
+      "files": [
+        "encoder-epoch-99-avg-1.onnx",
+        "decoder-epoch-99-avg-1.onnx",
+        "joiner-epoch-99-avg-1.onnx",
+        "tokens.txt"
+      ],
+      "dir": "stream"
+    },
+    {
+      "url": "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-int8-2024-07-17.tar.bz2",
+      "size": 163002883,
+      "sha": "7d1efa2138a65b0b488df37f8b89e3d91a60676e416f515b952358d83dfd347e",
+      "prefix": "sherpa-onnx-sense-voice-zh-en-ja-ko-yue-int8-2024-07-17",
+      "files": [
+        "model.int8.onnx",
+        "tokens.txt",
+        "LICENSE"
+      ],
+      "dir": "sense"
+    },
+    {
+      "url": "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/silero_vad.onnx",
+      "size": 643854,
+      "sha": "9e2449e1087496d8d4caba907f23e0bd3f78d91fa552479bb9c23ac09cbb1fd6",
+      "prefix": "",
+      "files": [
+        "silero_vad.onnx"
+      ],
+      "dir": ""
+    }
+  ],
+  "cuda": [
+    {
+      "url": "https://github.com/k2-fsa/sherpa-onnx/releases/download/v2.0.4/sherpa-onnx-v2.0.4-cuda-13.x-cudnn-9.x-onnxruntime1.28.2-win-x64-cuda.tar.bz2",
+      "size": 489948531,
+      "sha": "7d8fb59ccf774a79c3718f93e7fa96ff0444d1f3bc5615dee238245651f5187a",
+      "prefix": "sherpa-onnx-v2.0.4-cuda-13.x-cudnn-9.x-onnxruntime1.28.2-win-x64-cuda/lib",
+      "files": [
+        "sherpa-onnx-c-api.dll",
+        "onnxruntime.dll",
+        "onnxruntime_providers_shared.dll",
+        "onnxruntime_providers_cuda.dll"
+      ],
+      "dir": ""
+    },
+    {
+      "url": "https://files.pythonhosted.org/packages/f3/91/bda39230b7a4c102bb724c21b50823efc63544490a885fea0b604911c0ab/nvidia_cublas-13.0.2.14-py3-none-win_amd64.whl",
+      "size": 401887280,
+      "sha": "5f7a90456b1392db60e28719547ba6e00696bfa81304b6887cf287f9edf2c1d7",
+      "prefix": "nvidia/cu13/bin/x86_64",
+      "files": [
+        "cublas64_13.dll",
+        "cublasLt64_13.dll"
+      ],
+      "dir": "",
+      "license": "nvidia_cublas-13.0.2.14.dist-info/licenses/License.txt"
+    },
+    {
+      "url": "https://files.pythonhosted.org/packages/b7/94/6b867483bec07da24ffa32736c79fabb94ef3a7af4d787a9d4a974868576/nvidia_cuda_runtime-13.0.96-py3-none-win_amd64.whl",
+      "size": 2927037,
+      "sha": "f79298c8a098cec150a597c8eba58ecdab96e3bdc4b9bc4f9983635031740492",
+      "prefix": "nvidia/cu13/bin/x86_64",
+      "files": [
+        "cudart64_13.dll"
+      ],
+      "dir": "",
+      "license": "nvidia_cuda_runtime-13.0.96.dist-info/licenses/License.txt"
+    },
+    {
+      "url": "https://files.pythonhosted.org/packages/96/4f/2fa2ec355e7fdb15db1c861316fbcc365bbc0567386dc5f87aa8eacb739a/nvidia_cudnn_cu13-9.17.1.4-py3-none-win_amd64.whl",
+      "size": 343208636,
+      "sha": "96e3e37c504e6b9cd059d52586858fcd7a95f7a2718548c1c64a62d72a6f96c0",
+      "prefix": "nvidia/cudnn/bin",
+      "files": [
+        "cudnn64_9.dll",
+        "cudnn_adv64_9.dll",
+        "cudnn_cnn64_9.dll",
+        "cudnn_engines_precompiled64_9.dll",
+        "cudnn_engines_runtime_compiled64_9.dll",
+        "cudnn_graph64_9.dll",
+        "cudnn_heuristic64_9.dll",
+        "cudnn_ops64_9.dll"
+      ],
+      "dir": "",
+      "license": "nvidia_cudnn_cu13-9.17.1.4.dist-info/licenses/License.txt"
+    },
+    {
+      "url": "https://files.pythonhosted.org/packages/85/b2/f8af21a2ed1beed337a6a02c5a28aeb85441f4d578ec3d529543c775ea4b/nvidia_cufft-12.0.0.61-py3-none-win_amd64.whl",
+      "size": 213342123,
+      "sha": "2abce5b39d2f5ae12730fb7e5db6696533e36c26e2d3e8fd1750bdd2853364eb",
+      "prefix": "nvidia/cu13/bin/x86_64",
+      "files": [
+        "cufft64_12.dll"
+      ],
+      "dir": "",
+      "license": "nvidia_cufft-12.0.0.61.dist-info/licenses/License.txt"
+    }
+  ]
+}
