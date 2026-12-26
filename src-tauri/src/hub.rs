@@ -170,6 +170,12 @@ async fn request(
             .or(value["error"].as_str())
             .or(value["how"].as_str())
             .unwrap_or("请求失败");
+        if status.as_u16() == 409
+            && path.ends_with("/configurations")
+            && detail.contains("Managed allocation configuration is immutable")
+        {
+            return Err("托管会话的配置已锁定，请使用新的会话 ID。".into());
+        }
         return Err(format!(
             "Hub {} · {}",
             status.as_u16(),
@@ -323,6 +329,13 @@ impl Kind {
     }
 }
 
+#[derive(Deserialize, serde::Serialize, Clone, Copy)]
+pub struct Grant {
+    observe: bool,
+    mouse: bool,
+    keyboard: bool,
+}
+
 #[derive(Deserialize)]
 #[serde(tag = "op", rename_all = "camelCase")]
 pub enum Action {
@@ -346,6 +359,7 @@ pub enum Action {
         session: String,
         launch: String,
         worker: String,
+        access: Option<Grant>,
     },
     Start {
         session: String,
@@ -472,6 +486,10 @@ impl Connection {
     }
     async fn operate(&self, action: Action) -> Reply {
         use Action::*;
+        let grant = match &action {
+            Create { access, .. } => *access,
+            _ => None,
+        };
         let rebind = matches!(action, Rebind { .. });
         match action {
             Catalog => {
@@ -525,6 +543,7 @@ impl Connection {
                 session,
                 launch,
                 worker,
+                ..
             }
             | Rebind {
                 session,
@@ -540,8 +559,14 @@ impl Connection {
                     self.post(&format!("sessions/{session}/configurations"), spec)
                         .await?
                 } else {
-                    self.post("sessions", json!({"session":session,"spec":spec}))
-                        .await?
+                    let mut body = json!({"session":session,"spec":spec});
+                    if let Some(access) = grant {
+                        if !access.observe && (access.mouse || access.keyboard) {
+                            return Err("使用键鼠前需要允许观察桌面".into());
+                        }
+                        body["computerUse"] = json!(access);
+                    }
+                    self.post("sessions", body).await?
                 };
                 let after = self.read(Kind::Launch, Some(&launch)).await?;
                 if before["revision"] != after["revision"] {

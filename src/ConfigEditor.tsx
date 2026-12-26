@@ -167,7 +167,7 @@ function LaunchForm({ data, set }: { data: Launcher; set: (form: Launcher) => vo
   )
 }
 
-function WorkerForm({ data, set }: { data: Worker; set: (form: Worker) => void }) {
+export function WorkerForm({ data, set }: { data: Worker; set: (form: Worker) => void }) {
   const [tab, setTab] = useState(0)
   const [current, setCurrent] = useState(
     Math.max(

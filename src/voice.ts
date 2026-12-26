@@ -1,9 +1,11 @@
 import { useEffect, useRef, useState } from 'react'
 import { invoke } from '@tauri-apps/api/core'
 import type { Conversation } from './conversation'
+import { deliverSpeech } from './dictation'
 
 export const speechDefaults = {
   mode: 'off',
+  autoSend: true,
   language: 'auto',
   executable: '',
   modelPath: '',
@@ -14,9 +16,12 @@ export const speechDefaults = {
 export type Speech = typeof speechDefaults
 export type Dictation = {
   stage: 'idle' | 'requesting' | 'recording' | 'transcribing'
-  toggle: (chat: Conversation) => void
+  toggle: (chat: Conversation, hold?: boolean) => void
+  release: () => void
   cancel: () => void
 }
+
+type Recording = { target: string; hold: boolean; recorder?: MediaRecorder; timer?: number }
 
 async function wave(blob: Blob) {
   const decoder = new OfflineAudioContext(1, 1, 16000)
@@ -53,7 +58,7 @@ export function useVoice(
   fail: (error: string) => void,
 ): Dictation {
   const [stage, setStage] = useState<Dictation['stage']>('idle')
-  const active = useRef<{ chat: Conversation; recorder?: MediaRecorder; timer?: number } | null>(null)
+  const active = useRef<Recording | null>(null)
   function cancel() {
     const job = active.current
     active.current = null
@@ -65,16 +70,22 @@ export function useVoice(
     setStage('idle')
   }
   useEffect(() => cancel, [view])
-  async function toggle(chat: Conversation) {
+  function release() {
+    const job = active.current
+    if (!job?.hold) return
+    if (!job.recorder) cancel()
+    else if (job.recorder.state === 'recording') job.recorder.stop()
+  }
+  async function toggle(chat: Conversation, hold = false) {
     if (options.mode === 'off') {
       settings()
       return
     }
     if (active.current) {
-      if (active.current.recorder?.state === 'recording') active.current.recorder.stop()
+      if (!hold && active.current.recorder?.state === 'recording') active.current.recorder.stop()
       return
     }
-    const job: { chat: Conversation; recorder?: MediaRecorder; timer?: number } = { chat }
+    const job: Recording = { target: chat.target, hold }
     active.current = job
     setStage('requesting')
     let stream: MediaStream | undefined
@@ -108,7 +119,7 @@ export function useVoice(
           const audio = await wave(new Blob(chunks, { type: recorder.mimeType }))
           if (active.current !== job) return
           const result = await invoke<string>('transcribe', { options, audio })
-          if (active.current === job) chat.setDraft(chat.mem.draft + (chat.mem.draft ? ' ' : '') + result)
+          if (active.current === job) deliverSpeech(chat, job.target, result, options.autoSend)
         } catch (e) {
           if (active.current === job) fail('转写失败。' + String(e))
         } finally {
@@ -131,5 +142,5 @@ export function useVoice(
       }
     }
   }
-  return { stage, toggle, cancel }
+  return { stage, toggle, release, cancel }
 }

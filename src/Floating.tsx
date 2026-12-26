@@ -33,7 +33,17 @@ import { applyTheme, type Preferences } from './Preferences'
 import type { Dictation } from './voice'
 
 const win = getCurrentWindow()
-type Action = 'ready' | 'hide' | 'open' | 'close' | 'toggle_chat' | ChatEvent
+type Action =
+  | 'ready'
+  | 'hide'
+  | 'open'
+  | 'close'
+  | 'toggle_chat'
+  | 'voice_toggle'
+  | 'voice_down'
+  | 'voice_up'
+  | 'voice_cancel'
+  | ChatEvent
 type View = {
   source: number
   focus: number
@@ -46,6 +56,8 @@ type View = {
   shuffle: boolean
   scale: number
   theme: string
+  sendKey: string
+  autoSend: boolean
   pending: number
   version?: string
   chat?: ChatSnapshot
@@ -85,6 +97,7 @@ export function useDesktopAssistant(
   onError: (msg: string) => void,
   openMain: () => void,
   select: (id: string) => void,
+  settingsOpen: boolean,
 ) {
   const {
     portrait,
@@ -101,23 +114,21 @@ export function useDesktopAssistant(
   const [listening, setListening] = useState(false)
   const [expanded, expand] = useState(false)
   const [focus, setFocus] = useState(0)
-  const [override, reveal] = useState('')
   const editor = useMemo(() => ({ owner: crypto.randomUUID(), serial: 0 }), [chat?.mem])
   const version = chat?.snapshot()
   const revision = useRef(0)
   const avoiding =
+    !expanded &&
     chat?.run &&
     prefs.avoid &&
     chat.session.computer_use?.access.observe &&
     !chat.prompts.length &&
     !chat.questions.length &&
-    !childWaiting &&
-    override !== chat.target
+    !childWaiting
   const visible = floating && !avoiding
   const opened = !!(expanded && floating && chat)
   function showChat() {
     if (!floating) setFloating(true)
-    if (avoiding && chat) reveal(chat.target)
     expand(true)
     setFocus((f) => f + 1)
   }
@@ -139,6 +150,8 @@ export function useDesktopAssistant(
       chatWidth: prefs.chatWidth,
       chatHeight: prefs.chatHeight,
       theme: prefs.theme,
+      sendKey: prefs.sendKey,
+      autoSend: prefs.speech.autoSend && prefs.speech.mode !== 'off',
       pending: chat?.pending ?? 0,
       chat: opened && chat ? chatSnapshot(chat, editor, sessions, choices, voice.stage) : undefined,
     }
@@ -156,6 +169,19 @@ export function useDesktopAssistant(
     }
     if (action === 'close') {
       expand(false)
+      return
+    }
+    if (action === 'voice_cancel') return voice.cancel()
+    if (action === 'voice_up') return voice.release()
+    if (
+      settingsOpen &&
+      (action === 'voice_toggle' || action === 'voice_down' || action === 'toggle_chat')
+    )
+      return
+    if (action === 'voice_toggle' || action === 'voice_down') {
+      if (!chat || prefs.speech.mode === 'off') return revealMain()
+      if (voice.stage === 'idle' && !opened) showChat()
+      voice.toggle(chat, action === 'voice_down')
       return
     }
     if (action === 'toggle_chat' && chat) {
@@ -296,6 +322,8 @@ export function Floating() {
             key={chat.owner}
             view={chat}
             focus={view.focus}
+            ctrlEnter={view.sendKey === 'ctrl'}
+            autoSend={view.autoSend}
             dispatch={(command) => request({ owner: chat.owner, target: chat.target, command })}
             close={() => void request('close')}
             manage={() => void request('open')}
@@ -320,7 +348,14 @@ function FloatingPortrait({
   const portrait = portraits.find((p) => p.id === id) ?? portraits[0]
   const [idle, setIdle] = useState<IdlePose>('idle')
   const [faceRight, setFaceRight] = useState(false)
-  const pose = poseFor(status, idle)
+  const targetPose = poseFor(status, idle)
+  const [pose, showPose] = useState(targetPose)
+  useEffect(() => {
+    if (pose === targetPose) return
+    // Skip fleeting intermediate frames between tool calls, prompts and receipts.
+    const timer = window.setTimeout(() => showPose(targetPose), targetPose === 'waiting' ? 0 : 85)
+    return () => clearTimeout(timer)
+  }, [pose, targetPose])
   const pictures = usePictures(version ?? '')
   const custom = version && imageFor(pictures, pose)
   useEffect(() => {
@@ -350,11 +385,6 @@ function FloatingPortrait({
       void binding.then((off) => off())
     }
   }, [pet.x, pet.width])
-  useEffect(() => {
-    const sheet = new Image()
-    sheet.src = portrait.poses[style]
-    void sheet.decode().catch(() => {})
-  }, [portrait, style])
   useEffect(() => {
     if (status !== 'idle' || !shuffle) return
     const timer = window.setTimeout(() => setIdle(nextIdle(idle)), idleDelay(idle))
@@ -395,11 +425,31 @@ function FloatingPortrait({
         }}
       >
         {custom ? (
-          <img className="portrait personal-portrait" src={custom} alt="本机形象" draggable={false} />
+          <PersonalPose source={custom} />
         ) : (
-          <PoseArtwork portrait={portrait} style={style} pose={pose} />
+          <PoseArtwork portrait={portrait} style={style} pose={pose} persistent />
         )}
       </div>
     </div>
   )
+}
+
+function PersonalPose({ source }: { source: string }) {
+  const [shown, setShown] = useState(source)
+  useEffect(() => {
+    if (source === shown) return
+    let active = true
+    const next = new Image()
+    next.src = source
+    void next
+      .decode()
+      .then(() => {
+        if (active) setShown(source)
+      })
+      .catch(() => {})
+    return () => {
+      active = false
+    }
+  }, [source, shown])
+  return <img className="portrait personal-portrait" src={shown} alt="本机形象" draggable={false} />
 }

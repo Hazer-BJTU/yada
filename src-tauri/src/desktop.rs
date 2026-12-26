@@ -1,9 +1,10 @@
+use std::{collections::HashMap, sync::Mutex};
 use tauri::{
     AppHandle, Emitter, Manager, WebviewWindow,
     menu::MenuBuilder,
     tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
 };
-use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
+use tauri_plugin_global_shortcut::{GlobalShortcutExt, Modifiers, Shortcut, ShortcutState};
 
 fn reveal(app: &AppHandle) {
     if let Some(w) = app.get_webview_window("main") {
@@ -20,14 +21,35 @@ fn toggle_chat(app: &AppHandle) {
 }
 pub fn shortcuts() -> tauri::plugin::TauriPlugin<tauri::Wry> {
     tauri_plugin_global_shortcut::Builder::new()
-        .with_handler(|app, _, event| {
-            if event.state == ShortcutState::Pressed {
-                toggle_chat(app)
+        .with_handler(|app, key, event| {
+            let state = app.state::<Bindings>();
+            let action = state.0.lock().ok().and_then(|keys| keys.get(key).copied());
+            let pressed = event.state == ShortcutState::Pressed;
+            match (action, pressed) {
+                (Some(Action::Chat), true) => toggle_chat(app),
+                (Some(Action::Manage), true) => reveal(app),
+                (Some(Action::Hold), _) => {
+                    let _ = app.emit_to(
+                        "main",
+                        "companion-action",
+                        if pressed { "voice_down" } else { "voice_up" },
+                    );
+                }
+                (Some(Action::Voice), true) => {
+                    let _ = app.emit_to("main", "companion-action", "voice_toggle");
+                }
+                (Some(Action::Cancel), true) => {
+                    let _ = app.emit_to("main", "companion-action", "voice_cancel");
+                }
+                _ => {}
             }
         })
         .build()
 }
 pub fn tray(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
+    if let Some(main) = app.get_webview_window("main") {
+        crate::frame::install(&main)?;
+    }
     let menu = MenuBuilder::new(app)
         .text("open", "打开主窗口")
         .text("toggle_chat", "展开 / 收起对话")
@@ -76,22 +98,91 @@ pub fn tray(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     Ok(())
 }
 
+#[derive(Clone, Copy, Debug, serde::Deserialize, PartialEq, Eq, Hash)]
+#[serde(rename_all = "lowercase")]
+pub enum Action {
+    Chat,
+    Voice,
+    Hold,
+    Cancel,
+    Manage,
+}
+
+type KeyMap = HashMap<Shortcut, Action>;
+
+#[derive(Default)]
+pub struct Bindings(Mutex<KeyMap>);
+
+fn parse_keys(keys: HashMap<Action, String>) -> Result<KeyMap, String> {
+    let mut map = KeyMap::new();
+    for (action, text) in keys {
+        if text.is_empty() {
+            continue;
+        }
+        let key = text
+            .parse::<Shortcut>()
+            .map_err(|_| format!("无效的快捷键 {text}"))?;
+        if !key.mods.intersects(Modifiers::CONTROL | Modifiers::ALT)
+            || key.mods.contains(Modifiers::SUPER)
+        {
+            return Err("全局快捷键需包含 Ctrl 或 Alt".into());
+        }
+        if map.insert(key, action).is_some() {
+            return Err(format!("快捷键 {text} 已分配给另一项操作"));
+        }
+    }
+    Ok(map)
+}
+
 #[tauri::command]
-pub fn set_shortcut(window: WebviewWindow, keys: String) -> Result<(), String> {
-    if window.label() != "main"
-        || !matches!(
-            keys.as_str(),
-            "" | "Ctrl+Alt+Space" | "Ctrl+Shift+Space" | "Ctrl+Alt+Y"
-        )
-    {
-        return Err("无效快捷键".into());
+pub fn set_shortcuts(
+    window: WebviewWindow,
+    keys: HashMap<Action, String>,
+    bindings: tauri::State<'_, Bindings>,
+) -> Result<(), String> {
+    if window.label() != "main" {
+        return Err("请在主面板设置快捷键".into());
     }
+    let next = parse_keys(keys)?;
     let shortcuts = window.app_handle().global_shortcut();
-    shortcuts.unregister_all().map_err(|e| e.to_string())?;
-    if !keys.is_empty() {
-        shortcuts
-            .register(keys.as_str())
-            .map_err(|_| "快捷键不可用，请在偏好设置中改用其他组合")?;
+    let mut previous = bindings.0.lock().map_err(|_| "无法读取快捷键")?;
+    // Keep the current bindings live until every new key is available.
+    let mut added = Vec::new();
+    for key in next.keys().filter(|k| !previous.contains_key(k)) {
+        if shortcuts.register(*key).is_err() {
+            for old in added {
+                let _ = shortcuts.unregister(old);
+            }
+            return Err(format!("快捷键 {key} 已被占用，请更换组合"));
+        }
+        added.push(*key);
     }
+    for key in previous.keys().filter(|k| !next.contains_key(k)) {
+        let _ = shortcuts.unregister(*key);
+    }
+    *previous = next;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn shortcuts_reject_collisions_and_unmodified_typing() {
+        assert!(parse_keys(HashMap::from([(Action::Voice, "V".into())])).is_err());
+        assert!(
+            parse_keys(HashMap::from([
+                (Action::Chat, "Ctrl+Alt+Space".into()),
+                (Action::Hold, "Alt+Ctrl+Space".into())
+            ]))
+            .is_err()
+        );
+        let map = parse_keys(HashMap::from([
+            (Action::Manage, "".into()),
+            (Action::Hold, "Ctrl+Alt+R".into()),
+            (Action::Voice, "Ctrl+Shift+F8".into()),
+        ]))
+        .unwrap();
+        assert_eq!(map.len(), 2);
+    }
 }

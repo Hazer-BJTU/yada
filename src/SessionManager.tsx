@@ -14,6 +14,7 @@ import {
 } from 'lucide-react'
 import { call, describe } from './api'
 import type { Conversation } from './conversation'
+import { transitioning } from './sessionSettings'
 
 export function SessionManager({
   view,
@@ -34,8 +35,7 @@ export function SessionManager({
     id = view.id
   const [pending, setPending] = useState(false)
   const [error, fail] = useState('')
-  const cleanup = session.process?.process_group_cleanup_pending || session.child_job_cleanup_pending
-  const working = ['starting', 'stopping'].includes(session.process?.state ?? '') || cleanup
+  const working = transitioning(session)
 
   const locked = !!(working || pending || session.connected)
   const [logs, setLogs] = useState('')
@@ -161,9 +161,9 @@ export function SessionManager({
           <FolderCog />
           <h2>会话配置</h2>
           <div className="grow" />
-          <button disabled={locked} onClick={rebind}>
+          <button disabled={!!(working || pending)} onClick={rebind}>
             <Settings2 />
-            更新快照
+            调整模型与工具
           </button>
         </div>
         <dl>
@@ -180,7 +180,7 @@ export function SessionManager({
           <dt>运行中追加</dt>
           <dd>{steer ? '支持' : '暂不可用'}</dd>
         </dl>
-        <small>停止会话后可以更新配置快照。</small>
+        <small>可选择模型配置或单独调整接口、工具和运行参数。</small>
       </section>
       <section>
         <div className="row">

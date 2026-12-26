@@ -48,20 +48,51 @@ function readPreference(): Preference {
 const Appearance = createContext({ ...initial, open: () => {}, setFloating: (_visible: boolean) => {} })
 export const useAppearance = () => useContext(Appearance)
 
-export function PoseArtwork({ portrait, style, pose }: { portrait: Portrait; style: Style; pose: Pose }) {
-  const frame = frameFor(portrait.layout[style], pose)
-  const src = pose === 'idle' ? portrait[style] : portrait.poses[style]
-  const crop = {
-    left: (-100 * frame.left) / frame.width + '%',
-    top: (-100 * frame.top) / frame.height + '%',
-    height: (100 * frame.sourceHeight) / frame.height + '%',
+export function PoseArtwork({
+  portrait,
+  style,
+  pose,
+  persistent = false,
+}: {
+  portrait: Portrait
+  style: Style
+  pose: Pose
+  persistent?: boolean
+}) {
+  const [loaded, setLoaded] = useState(false)
+  const [lastPose, remember] = useState<Pose>('thinking')
+  useLayoutEffect(() => {
+    if (persistent && pose !== 'idle') remember(pose)
+  }, [persistent, pose])
+  const showIdle = pose === 'idle' || (persistent && !loaded)
+  function layer(framePose: Pose, idle: boolean) {
+    const frame = frameFor(portrait.layout[style], framePose)
+    const src = idle ? portrait[style] : portrait.poses[style]
+    const crop = {
+      left: (-100 * frame.left) / frame.width + '%',
+      top: (-100 * frame.top) / frame.height + '%',
+      height: (100 * frame.sourceHeight) / frame.height + '%',
+    }
+    return (
+      <span
+        className="pose-cutout"
+        data-visible={idle === showIdle}
+        style={{ aspectRatio: frame.width / frame.height }}
+      >
+        <img
+          draggable={false}
+          alt=""
+          src={src}
+          style={crop}
+          onLoad={persistent && !idle ? () => setLoaded(true) : undefined}
+        />
+      </span>
+    )
   }
-  const aspectRatio = frame.width / frame.height
   return (
     <span className="pose" data-pose={pose}>
-      <span className="pose-cutout" style={{ aspectRatio }}>
-        <img key={src} draggable={false} alt="" src={src} style={crop} />
-      </span>
+      {(persistent || showIdle) && layer('idle', true)}
+      {(persistent || !showIdle) && layer(pose === 'idle' ? lastPose : pose, false)}
     </span>
   )
 }

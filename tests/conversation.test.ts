@@ -3,6 +3,7 @@ import { test } from 'node:test'
 import { setImmediate as tick } from 'node:timers/promises'
 import { Conversation, memory } from '../src/conversation.ts'
 import { chatSnapshot, handleChat, type ChatCommand } from '../src/companionChat.ts'
+import { deliverSpeech } from '../src/dictation.ts'
 import { History } from '../src/history.ts'
 import type { Frame, Session } from '../src/api.ts'
 
@@ -227,7 +228,7 @@ function companion() {
   const context = desk()
   const { view } = context
   const editor = { owner: 'first', serial: 0 }
-  const voice = { stage: 'idle' as const, toggle() {}, cancel() {} }
+  const voice = { stage: 'idle' as const, toggle() {}, cancel() {}, release() {} }
   const sessions: Session[] = [view.session]
   const dispatch = (command: ChatCommand, target = view.target, owner = editor.owner) =>
     handleChat(view, editor, sessions, { owner, target, command }, voice, () => {})
@@ -349,4 +350,39 @@ test('child decisions must match the live parent, child, worker, run and untrunc
   assert.equal(sent[1].session, 'child')
   assert.equal(sent[1].parent, 'desk')
   assert.equal(sent[1].allow, true)
+})
+
+test('voice sends only recognized speech and preserves the unsent typed draft', async () => {
+  const { view, sent } = desk()
+  view.setDraft('保留原草稿')
+  deliverSpeech(view, view.target, ' 这句语音要发送 ', true)
+  await tick()
+  assert.equal(sent.at(-1)?.text, '这句语音要发送')
+  assert.equal(view.mem.draft, '保留原草稿')
+})
+
+test('voice never redirects a transcript from an earlier run and honors draft mode', async () => {
+  const { view, push, sent } = desk()
+  push('run_started')
+  const previous = view.target
+  deliverSpeech(view, previous, '追加内容', true)
+  await tick()
+  assert.equal(sent.at(-1)?.run, 'task')
+  push('run_finished', { status: 'completed' })
+  deliverSpeech(view, previous, '任务已结束', true)
+  deliverSpeech(view, view.target, '只写草稿', false)
+  deliverSpeech(view, view.target, '  ', true)
+  await tick()
+  assert.equal(sent.filter((m) => m.op === 'input').length, 1)
+  assert.equal(view.mem.draft, '任务已结束 只写草稿')
+  assert.match(view.error, /已保留/)
+})
+
+test('voice preserves the transcript when the Worker cannot steer', async () => {
+  const { view, push, sent } = desk([], [])
+  push('run_started')
+  deliverSpeech(view, view.target, '语音未发', true)
+  await tick()
+  assert.equal(sent.filter((m) => m.op === 'input').length, 0)
+  assert.equal(view.mem.draft, '语音未发')
 })

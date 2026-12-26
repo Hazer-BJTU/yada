@@ -43,7 +43,7 @@ fn set_visible(main: &WebviewWindow, visible: bool) -> tauri::Result<()> {
         .resizable(false)
         .always_on_top(true)
         .skip_taskbar(true)
-        .visible(display)
+        .visible(false)
         .focused(false);
     if let Some(monitor) = main.current_monitor()? {
         let area = monitor.work_area();
@@ -54,7 +54,15 @@ fn set_visible(main: &WebviewWindow, visible: bool) -> tauri::Result<()> {
             + (area.size.height as f64 / scale - HEIGHT - 24.).max(0.);
         builder = builder.position(x, y);
     }
-    builder.build()?;
+    let pet = builder.build()?;
+    main.run_on_main_thread(move || {
+        if let Err(error) = crate::frame::install(&pet) {
+            eprintln!("Unable to remove companion frame: {error}");
+        }
+        if display {
+            let _ = pet.show();
+        }
+    })?;
     Ok(())
 }
 

@@ -10,7 +10,6 @@ import {
   Undo2,
   Settings2,
   MessageSquare,
-  GripHorizontal,
   ChevronDown,
 } from 'lucide-react'
 import type { OperatorQuestion, ConfirmationPrompt } from '@hazer-bjtu/simplex-hub/ui'
@@ -159,11 +158,15 @@ export function Chat({
   view,
   dispatch,
   focus,
+  ctrlEnter,
+  autoSend,
   close,
   manage,
   drag,
 }: Props & {
   focus: number
+  ctrlEnter: boolean
+  autoSend: boolean
   close: () => void
   manage: () => void
   drag: () => void
@@ -180,6 +183,7 @@ export function Chat({
   const { status, lines, questions, prompts, children, voice, connected, unsettled: outbox } = view
   const attention = prompts.length + questions.length + children.reduce((n, c) => n + c.prompts.length, 0)
   const steer = view.action === 'steer'
+  const voiceHint = autoSend ? (steer ? '结束后追加语音' : '结束后发送语音') : '结束后写入草稿'
   const blocked = view.run && !steer
   const disabled = view.action === 'blocked' || !draft.trim() || sending || voice !== 'idle'
   useEffect(() => {
@@ -221,7 +225,8 @@ export function Chat({
       aria-label="悬浮对话"
       onKeyDown={(e) => {
         if (e.key !== 'Escape' || e.nativeEvent.isComposing || e.keyCode === 229) return
-        if (details) setDetails(false)
+        if (voice !== 'idle') void dispatch({ kind: 'cancelVoice' })
+        else if (details) setDetails(false)
         else close()
       }}
     >
@@ -244,9 +249,7 @@ export function Chat({
           onMouseDown={(e) => {
             if (e.button === 0) drag()
           }}
-        >
-          <GripHorizontal />
-        </div>
+        />
         <button className="icon" title="任务详情" onClick={() => setDetails(true)}>
           <PanelRight />
         </button>
@@ -383,7 +386,7 @@ export function Chat({
 
       {voice !== 'idle' && (
         <div className="chat-hint row">
-          <small>{voiceLabels[voice]}</small>
+          <small>{voice === 'recording' ? '录音中 · ' + voiceHint : voiceLabels[voice]}</small>
           <button className="link" onClick={() => void dispatch({ kind: 'cancelVoice' })}>
             取消听写
           </button>
@@ -403,11 +406,19 @@ export function Chat({
                 ? '补充当前任务的要求…'
                 : blocked
                   ? '当前任务无法追加，草稿会保留'
-                  : '发送消息  ·  Shift + Enter 换行'
+                  : ctrlEnter
+                    ? 'Ctrl + Enter 发送'
+                    : '发送消息  ·  Shift + Enter 换行'
           }
           onChange={(e) => edit(e.target.value)}
           onKeyDown={(e) => {
-            if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing && e.keyCode !== 229) {
+            if (
+              e.key === 'Enter' &&
+              !e.shiftKey &&
+              (!ctrlEnter || e.ctrlKey) &&
+              !e.nativeEvent.isComposing &&
+              e.keyCode !== 229
+            ) {
               e.preventDefault()
               send()
             }
@@ -415,7 +426,7 @@ export function Chat({
         />
         <button
           className={'icon voice ' + voice}
-          title={voiceLabels[voice]}
+          title={voiceLabels[voice] + ' · ' + voiceHint}
           aria-label={voiceLabels[voice]}
           disabled={['requesting', 'transcribing'].includes(voice)}
           onClick={() => void dispatch({ kind: 'mic' })}

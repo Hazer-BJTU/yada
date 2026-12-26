@@ -6,12 +6,34 @@ import { speechDefaults } from './voice'
 import type { Meta } from './api'
 
 const key = 'desktop.preferences.v2'
+const shortcutDefaults = {
+  chat: 'Ctrl+Alt+Space',
+  voice: 'Ctrl+Alt+V',
+  hold: 'Ctrl+Alt+R',
+  cancel: '',
+  manage: '',
+}
+const shortcutNames = {
+  chat: '展开或收起对话',
+  voice: '开始或结束录音',
+  hold: '按住说话',
+  cancel: '取消听写',
+  manage: '打开主面板',
+}
+type ShortcutId = keyof typeof shortcutDefaults
+const actions = Object.keys(shortcutNames) as ShortcutId[]
+export function registerShortcuts(p: Preferences) {
+  const keys = { ...p.shortcuts }
+  if (p.speech.mode === 'off') keys.voice = keys.hold = keys.cancel = ''
+  return invoke('set_shortcuts', { keys })
+}
 export const defaults = {
   theme: 'system',
   scale: 100,
   chatWidth: 440,
   chatHeight: 560,
-  shortcut: 'Ctrl+Alt+Space',
+  shortcuts: shortcutDefaults,
+  sendKey: 'enter',
   avoid: true,
   speech: speechDefaults,
 }
@@ -25,7 +47,16 @@ const sizeKeys = Object.keys(sizes) as (keyof typeof sizes)[]
 export function loadPreferences(): Preferences {
   try {
     const saved = JSON.parse(localStorage.getItem(key) || '{}')
-    const p = { ...defaults, ...saved, speech: { ...speechDefaults, ...saved.speech, key: '' } }
+    const { shortcut, ...rest } = saved
+    const p = {
+      ...defaults,
+      ...rest,
+      shortcuts: { ...shortcutDefaults, ...rest.shortcuts },
+      speech: { ...speechDefaults, ...saved.speech, key: '' },
+    }
+    if (!rest.shortcuts && typeof shortcut === 'string') p.shortcuts.chat = shortcut
+    for (const id of actions)
+      if (typeof p.shortcuts[id] !== 'string') p.shortcuts[id] = shortcutDefaults[id]
     for (const k of sizeKeys) {
       const { min, max } = sizes[k]
       p[k] = Number.isFinite(p[k]) ? Math.min(max, Math.max(min, p[k])) : defaults[k]
@@ -55,6 +86,10 @@ export function PreferencesDialog({
   const [p, set] = useState(value)
   const [error, fail] = useState('')
   const voice = p.speech
+  const hotkey = (id: ShortcutId, text: string) => {
+    set({ ...p, shortcuts: { ...p.shortcuts, [id]: text } })
+    fail('')
+  }
   const change = (patch: Partial<typeof voice>) => set({ ...p, speech: { ...voice, ...patch } })
   useEffect(() => {
     ref.current?.showModal()
@@ -87,14 +122,15 @@ export function PreferencesDialog({
           throw Error('请填写 HTTPS 或本机 HTTP 接口，不能在地址中放置密钥')
         if (!voice.model.trim()) throw Error('请填写转写模型')
       }
-      if (p.shortcut !== value.shortcut) await invoke('set_shortcut', { keys: p.shortcut })
+      const keys = Object.values(p.shortcuts).filter(Boolean)
+      if (new Set(keys).size !== keys.length) throw Error('不同操作不能分配同一快捷键')
+      await registerShortcuts(p)
       const { key: _, ...publicSettings } = voice
       localStorage.setItem(key, JSON.stringify({ ...p, speech: publicSettings }))
       save(p)
       close()
     } catch (e) {
-      if (p.shortcut !== value.shortcut)
-        void invoke('set_shortcut', { keys: value.shortcut }).catch(() => {})
+      void registerShortcuts(value).catch(() => {})
       fail(String(e))
     }
   }
@@ -117,15 +153,86 @@ export function PreferencesDialog({
           </select>
         </label>
         <label>
-          悬浮对话热键
-          <select value={p.shortcut} onChange={(e) => set({ ...p, shortcut: e.target.value })}>
-            <option value="">关闭</option>
-            {['Ctrl+Alt+Space', 'Ctrl+Shift+Space', 'Ctrl+Alt+Y'].map((v) => (
-              <option key={v}>{v}</option>
-            ))}
+          发送快捷键
+          <select value={p.sendKey} onChange={(e) => set({ ...p, sendKey: e.target.value })}>
+            <option value="enter">Enter</option>
+            <option value="ctrl">Ctrl+Enter</option>
           </select>
         </label>
       </div>
+      <details className="hotkeys">
+        <summary>全局快捷键</summary>
+        <small>
+          点击输入框，按 Ctrl 或 Alt 搭配字母、数字、空格或
+          F1–F12。退格清除。语音快捷键只在启用识别后生效。
+        </small>
+        {actions.map((id) => (
+          <div key={id} className="hotkey">
+            <label htmlFor={'key-' + id}>{shortcutNames[id]}</label>
+            <input
+              readOnly
+              id={'key-' + id}
+              value={p.shortcuts[id]}
+              placeholder="未设置"
+              onKeyDown={(e) => {
+                if (e.key === 'Tab') return
+                e.preventDefault()
+                if (e.key === 'Escape') {
+                  e.currentTarget.blur()
+                  return
+                }
+                if (e.key === 'Delete' || e.key === 'Backspace') {
+                  hotkey(id, '')
+                  return
+                }
+                if (
+                  e.repeat ||
+                  e.nativeEvent.isComposing ||
+                  e.keyCode === 229 ||
+                  /^(Control|Alt|Shift|Meta)$/.test(e.key)
+                )
+                  return
+                if (
+                  (!e.ctrlKey && !e.altKey) ||
+                  e.metaKey ||
+                  !/^(Key[A-Z]|Digit[0-9]|Space|F([1-9]|1[0-2]))$/.test(e.code)
+                ) {
+                  fail('请使用 Ctrl 或 Alt 加字母、数字、空格或功能键')
+                  return
+                }
+                hotkey(
+                  id,
+                  [
+                    e.ctrlKey && 'Ctrl',
+                    e.altKey && 'Alt',
+                    e.shiftKey && 'Shift',
+                    e.code.replace(/^(Key|Digit)/, ''),
+                  ]
+                    .filter(Boolean)
+                    .join('+'),
+                )
+              }}
+            />
+            <button
+              className="icon"
+              aria-label={'清除' + shortcutNames[id]}
+              disabled={!p.shortcuts[id]}
+              onClick={() => hotkey(id, '')}
+            >
+              <X />
+            </button>
+          </div>
+        ))}
+        <button
+          className="link"
+          onClick={() => {
+            set({ ...p, shortcuts: shortcutDefaults })
+            fail('')
+          }}
+        >
+          恢复默认快捷键
+        </button>
+      </details>
       <div className="row">
         <h3>悬浮窗</h3>
         <div className="grow" />
@@ -165,7 +272,7 @@ export function PreferencesDialog({
         )
       })}
       <label className="toggle">
-        桌面授权会话工作时自动避让
+        收起对话后，桌面任务执行时隐藏助手
         <input
           type="checkbox"
           role="switch"
@@ -173,7 +280,7 @@ export function PreferencesDialog({
           onChange={(e) => set({ ...p, avoid: e.target.checked })}
         />
       </label>
-      <small>避让时可用热键唤回。等待确认或回答时会恢复显示。</small>
+      <small>展开的对话始终可见，可能出现在桌面截图中。收起后可用热键唤回。</small>
       <h3>语音输入</h3>
       <div className="settings-pair">
         <label>
@@ -251,7 +358,25 @@ export function PreferencesDialog({
           <small>每次录音结束后会把 WAV 上传到此地址。留空密钥可接入无需鉴权的本机服务。</small>
         </>
       )}
-      <small>单次录音最长 90 秒。转写结果仅写入草稿。</small>
+      {voice.mode !== 'off' && (
+        <>
+          <label className="toggle">
+            转写完成后直接发送
+            <input
+              type="checkbox"
+              role="switch"
+              checked={voice.autoSend}
+              onChange={(e) => change({ autoSend: e.target.checked })}
+            />
+          </label>
+          <small>
+            {voice.autoSend
+              ? '只发送本次语音，保留已有草稿。任务进行中将追加，目标变化时转为草稿。'
+              : '转写结果写入草稿，确认后再发送。'}
+            单次最长 90 秒，Esc 取消。
+          </small>
+        </>
+      )}
       {meta && (
         <small>
           Simplex Hub {meta.version} · Panel v1 ·{' '}
