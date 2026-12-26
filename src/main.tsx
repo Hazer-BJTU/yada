@@ -36,7 +36,7 @@ import { SessionProfile } from './SessionProfile'
 import { changeDesktop, noAccess, transitioning } from './sessionSettings'
 import { SessionManager, StartPage } from './SessionManager'
 import { AppearanceButton, AppearanceProvider, Companion } from './Companion'
-import { Floating, useDesktopAssistant } from './Floating'
+import { ConversationWindow, useDesktopAssistant } from './Floating'
 import './style.css'
 import './desktop.css'
 
@@ -787,11 +787,10 @@ function WindowControls() {
     </div>
   )
 }
-const floating = win.label === 'companion'
-if (floating) document.documentElement.classList.add('floating-page')
+const floating = win.label === 'conversation'
 createRoot(document.getElementById('root')!).render(
   floating ? (
-    <Floating />
+    <ConversationWindow />
   ) : (
     <AppearanceProvider>
       <WindowControls />

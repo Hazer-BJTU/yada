@@ -17,7 +17,7 @@ export function childSessions(sessions: Session[], parent: string) {
   return sessions.filter((s) => s.kind === 'headless' && s.subagent?.parent === parent)
 }
 
-// Only presentation data crosses into the transparent window. The main window
+// Only presentation data crosses into the conversation window. The main window
 // owns the Hub subscription, credentials, recording and per-session memory.
 export function chatSnapshot(
   view: Conversation,

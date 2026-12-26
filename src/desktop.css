@@ -7,16 +7,6 @@
 header {
   gap: 5px;
 }
-.desktop {
-  position: relative;
-}
-.pet-slot,
-.chat-slot {
-  position: absolute;
-}
-.chat-slot {
-  padding: 6px 7px 10px;
-}
 .chat {
   --pad: 14px;
   position: relative;
@@ -26,8 +16,6 @@ header {
   overflow: hidden;
   background: #fff;
   border: 1px solid #cbd2dc;
-  border-radius: 18px;
-  box-shadow: 0 3px 9px #15253426;
 }
 .chat-bar {
   padding: 8px 9px 8px 16px;
@@ -346,20 +334,6 @@ header {
   grid-template-columns: 1fr 1fr;
   gap: 12px;
 }
-.floating .pet-controls {
-  padding-inline: 1px;
-}
-.floating .pet-controls button {
-  padding-inline: 6px;
-}
-.floating .pet-caption {
-  max-width: 100%;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  padding-inline: 6px;
-  font-size: 11px;
-  white-space: nowrap;
-}
 @media (max-width: 480px) {
   .app header {
     gap: 1px;
@@ -379,9 +353,6 @@ header {
   background: #181c22;
   color: #e3e7ed;
 }
-:root.floating-page[data-mode='dark'] {
-  background: transparent;
-}
 [data-mode='dark'] :is(aside, .intro) {
   background: #1f252d;
 }
@@ -390,8 +361,6 @@ header {
     .appearance,
     .modal,
     .chat,
-    .pet-controls,
-    .pet-caption,
     .composer,
     .inspector,
     .port,
@@ -440,9 +409,6 @@ header {
 [data-mode='dark'] input[role='switch']:checked {
   background: #4276b7;
 }
-[data-mode='dark'] .floating .pet-caption {
-  border-color: #4a5866;
-}
 .personal {
   display: grid;
   justify-items: center;
@@ -454,13 +420,6 @@ header {
 }
 .personal .portrait {
   height: 155px;
-}
-.personal-portrait {
-  height: 100%;
-  pointer-events: none;
-}
-.pet-drag .personal-portrait {
-  object-fit: contain;
 }
 [data-mode='dark'] .intro,
 [data-mode='dark'] .art-options button {
@@ -522,22 +481,6 @@ header {
 .window-controls button:nth-child(2) svg {
   width: 12px;
   height: 12px;
-}
-.pet-drag .pose {
-  display: grid;
-  grid-template-areas: 'layer';
-}
-.pet-drag .pose-cutout {
-  grid-area: layer;
-  justify-self: center;
-}
-.pet-drag .pose-cutout[data-visible='false'] {
-  opacity: 0;
-}
-@media (prefers-reduced-motion: no-preference) {
-  .pet-drag .pose-cutout {
-    transition: opacity 110ms ease-in-out;
-  }
 }
 .preferences .hotkeys {
   padding: 10px 0 0;

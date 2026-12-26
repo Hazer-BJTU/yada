@@ -4,7 +4,7 @@ mod companion;
 mod desktop;
 mod frame;
 mod hub;
-mod layout;
+mod portrait;
 mod runtime;
 mod voice;
 
@@ -15,13 +15,13 @@ fn main() {
         .setup(desktop::tray)
         .plugin(tauri_plugin_dialog::init())
         .manage(hub::Hub::default())
-        .manage(layout::Placement::default())
         .manage(runtime::Managed::default())
         .on_window_event(companion::window_event)
         .invoke_handler(tauri::generate_handler![
-            companion::set_companion_window,
+            companion::set_chat_window,
+            portrait::paint_portrait,
+            portrait::hide_portrait,
             desktop::set_shortcuts,
-            layout::arrange_companion,
             runtime::runtime_info,
             voice::transcribe,
             hub::connect,

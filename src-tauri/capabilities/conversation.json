@@ -1,10 +1,11 @@
 {
-  "identifier": "companion",
-  "description": "Move the companion and exchange conversation and appearance events with the main window.",
-  "windows": ["companion"],
+  "identifier": "conversation",
+  "description": "Move the conversation and exchange chat events with the main controller.",
+  "windows": ["conversation"],
   "permissions": [
     "core:window:allow-start-dragging",
     "core:window:allow-current-monitor",
+    "core:window:allow-available-monitors",
     "core:window:allow-outer-position",
     "core:window:allow-outer-size",
     "core:event:allow-listen",

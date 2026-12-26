@@ -30,6 +30,7 @@ export function registerShortcuts(p: Preferences) {
 export const defaults = {
   theme: 'system',
   scale: 100,
+  resetPositions: 0,
   chatWidth: 440,
   chatHeight: 560,
   shortcuts: shortcutDefaults,
@@ -236,6 +237,9 @@ export function PreferencesDialog({
       <div className="row">
         <h3>悬浮窗</h3>
         <div className="grow" />
+        <button className="link" onClick={() => set({ ...p, resetPositions: Date.now() })}>
+          {p.resetPositions === value.resetPositions ? '重置位置' : '保存后重置'}
+        </button>
         <button
           className="link"
           onClick={() =>
@@ -272,7 +276,7 @@ export function PreferencesDialog({
         )
       })}
       <label className="toggle">
-        收起对话后，桌面任务执行时隐藏助手
+        截图或操作桌面时隐藏人物
         <input
           type="checkbox"
           role="switch"
@@ -280,7 +284,7 @@ export function PreferencesDialog({
           onChange={(e) => set({ ...p, avoid: e.target.checked })}
         />
       </label>
-      <small>展开的对话始终可见，可能出现在桌面截图中。收起后可用热键唤回。</small>
+      <small>拖动人物或对话顶部可分别移动。对话会保持可见，可能出现在桌面截图中。</small>
       <h3>语音输入</h3>
       <div className="settings-pair">
         <label>

@@ -756,66 +756,6 @@ textarea {
   width: auto;
   max-width: none;
 }
-.floating-page,
-.floating-page body {
-  background: transparent;
-}
-.floating {
-  height: 100%;
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  grid-template-rows: 38px minmax(0, 1fr);
-  padding: 0 2px 4px;
-  user-select: none;
-}
-.pet-caption,
-.pet-controls {
-  grid-area: 1 / 1;
-  margin: auto;
-  display: flex;
-  padding: 4px 11px;
-  border-radius: 16px;
-  font-size: 12px;
-  background: #fff;
-  border: 1px solid #cbd1da;
-  box-shadow: 0 1px 4px #121a2420;
-}
-.pet-caption:empty,
-.floating:hover .pet-caption,
-.floating:has(:focus-visible) .pet-caption {
-  visibility: hidden;
-}
-.pet-controls {
-  opacity: 0;
-  pointer-events: none;
-  padding: 1px 5px;
-}
-.floating:hover .pet-controls,
-.floating:has(:focus-visible) .pet-controls {
-  opacity: 1;
-  pointer-events: auto;
-}
-.pet-controls button {
-  padding: 6px 9px;
-  border: none;
-  border-radius: 14px;
-}
-.pet-controls svg {
-  width: 15px;
-  height: 15px;
-}
-.pet-drag {
-  min-height: 0;
-  grid-area: 2 / 1;
-  min-width: 0;
-  cursor: grab;
-}
-.pet-drag:active {
-  cursor: grabbing;
-}
-.pet-drag[data-facing='right'] .pose {
-  transform: scaleX(-1);
-}
 @media (max-height: 580px) {
   .appearance {
     padding: 11px 15px;

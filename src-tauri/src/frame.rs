@@ -10,9 +10,9 @@ use windows_sys::Win32::{
     },
 };
 
-fn without_frame(index: i32, style: u32, pet: bool) -> u32 {
+fn without_frame(index: i32, style: u32, popup: bool) -> u32 {
     match index {
-        GWL_STYLE if pet => {
+        GWL_STYLE if popup => {
             (style & !(WS_CAPTION | WS_SYSMENU | WS_THICKFRAME | WS_MINIMIZEBOX | WS_MAXIMIZEBOX))
                 | WS_POPUP
         }
@@ -28,14 +28,14 @@ unsafe extern "system" fn frame_proc(
     wp: WPARAM,
     lp: LPARAM,
     id: usize,
-    pet: usize,
+    popup: usize,
 ) -> LRESULT {
     // SAFETY: WM_STYLECHANGING supplies a writable STYLESTRUCT for this call.
     // The subclass data is a boolean flag, with no borrowed Rust state.
     unsafe {
         if msg == WM_STYLECHANGING && lp != 0 {
             let styles = &mut *(lp as *mut STYLESTRUCT);
-            styles.styleNew = without_frame(wp as i32, styles.styleNew, pet != 0);
+            styles.styleNew = without_frame(wp as i32, styles.styleNew, popup != 0);
         }
         if msg == WM_NCDESTROY {
             RemoveWindowSubclass(hwnd, Some(frame_proc), id);
@@ -47,16 +47,20 @@ unsafe extern "system" fn frame_proc(
 // Installed once per window on its owning GUI thread, before the first layout.
 pub fn install(window: &WebviewWindow) -> Result<(), Box<dyn std::error::Error>> {
     let hwnd = window.hwnd()?.0;
-    let pet = window.label() == "companion";
+    let popup = window.label() == "conversation";
     // SAFETY: All calls use the live Tauri HWND on the UI thread. DWM copies
     // the color during the call. Older Windows versions may ignore it.
     unsafe {
-        if SetWindowSubclass(hwnd, Some(frame_proc), 1, usize::from(pet)) == 0 {
+        if SetWindowSubclass(hwnd, Some(frame_proc), 1, usize::from(popup)) == 0 {
             return Err("不能设置无边框窗口".into());
         }
         for index in [GWL_STYLE, GWL_EXSTYLE] {
             let style = GetWindowLongW(hwnd, index);
-            SetWindowLongW(hwnd, index, without_frame(index, style as u32, pet) as i32);
+            SetWindowLongW(
+                hwnd,
+                index,
+                without_frame(index, style as u32, popup) as i32,
+            );
         }
         let color = DWMWA_COLOR_NONE;
         DwmSetWindowAttribute(

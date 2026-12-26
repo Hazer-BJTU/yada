@@ -14,9 +14,6 @@ fn reveal(app: &AppHandle) {
     }
 }
 fn toggle_chat(app: &AppHandle) {
-    if let Some(pet) = app.get_webview_window("companion") {
-        let _ = pet.set_ignore_cursor_events(false);
-    }
     let _ = app.emit_to("main", "companion-action", "toggle_chat");
 }
 pub fn shortcuts() -> tauri::plugin::TauriPlugin<tauri::Wry> {
@@ -50,12 +47,17 @@ pub fn tray(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     if let Some(main) = app.get_webview_window("main") {
         crate::frame::install(&main)?;
     }
+    if let Some(chat) = app.get_webview_window("conversation") {
+        crate::frame::install(&chat)?;
+    }
+    crate::portrait::install(app.handle())?;
     let menu = MenuBuilder::new(app)
         .text("open", "打开主窗口")
         .text("toggle_chat", "展开 / 收起对话")
         .separator()
-        .text("pass", "鼠标穿透")
-        .text("recover", "恢复鼠标交互")
+        .text("toggle_pet", "显示 / 隐藏人物")
+        .text("pass", "人物鼠标穿透")
+        .text("recover", "恢复人物鼠标交互")
         .separator()
         .text("exit", "退出")
         .build()?;
@@ -70,10 +72,12 @@ pub fn tray(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
         .on_menu_event(|app, event| match event.id.as_ref() {
             "open" => reveal(app),
             "toggle_chat" => toggle_chat(app),
+            "toggle_pet" => {
+                let _ = app.emit_to("main", "companion-action", "toggle_pet");
+            }
             "pass" | "recover" => {
-                if let Some(w) = app.get_webview_window("companion") {
-                    let _ = w.set_ignore_cursor_events(event.id.as_ref() == "pass");
-                }
+                let pass = event.id.as_ref() == "pass";
+                let _ = app.run_on_main_thread(move || crate::portrait::pass_through(pass));
             }
             "exit" => {
                 if let Some(w) = app.get_webview_window("main") {
