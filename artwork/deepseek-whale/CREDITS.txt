@@ -21,7 +21,8 @@ https://github.com/shuaizenge/ai-girls/tree/main/characters/deepseek
 anime.png 依据文字描述重新生成。保留蓝发、鲸鳍、鲸尾和女仆裙的设定，改绘手势、发丝、领扣、裙摆及围裙纹饰。
 chibi.png 以上述新立绘为输入，重新生成 Q 版头身比例与简化的服装细节。
 anime-poses.png 和 chibi-poses.png 分别以对应的新立绘为参考，改绘闭眼微笑、整理头发、思考、工作、询问和完成六种姿态。
-本目录四张图均为 AI 生成的透明静态 PNG。没有收录原视频、原图或截帧。
+working.png 以 anime.png 和 chibi.png 为参考，重新绘制两种画风的抱臂观察姿态，替换原来的执行姿态。悬浮窗在屏幕左侧时会镜像显示这组姿态。
+本目录五张图均为 AI 生成的透明静态 PNG。没有收录原视频、原图或截帧。
 
 本目录的改绘图按 CC BY-NC-SA 4.0 分享。请署名，仅限非商业用途，公开分享改编作品时须以相同方式共享。再发布请保留来源、许可链接和修改说明。
 https://creativecommons.org/licenses/by-nc-sa/4.0/

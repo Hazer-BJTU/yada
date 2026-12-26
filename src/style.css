@@ -813,6 +813,9 @@ textarea {
 .pet-drag:active {
   cursor: grabbing;
 }
+.pet-drag[data-facing='right'] .pose {
+  transform: scaleX(-1);
+}
 @media (max-height: 580px) {
   .appearance {
     padding: 11px 15px;

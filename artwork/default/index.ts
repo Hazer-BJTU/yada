@@ -2,6 +2,7 @@ import anime from './anime.png'
 import chibi from './chibi.png'
 import animeSheet from './anime-poses.png'
 import chibiSheet from './chibi-poses.png'
+import workingSheet from './working.png'
 
 // Pixel bounds of the six separate portraits on each transparent sheet.
 const poses = {
@@ -23,6 +24,13 @@ const poses = {
   },
 }
 
+const working = {
+  src: workingSheet,
+  sourceHeight: 1024,
+  anime: { left: 47, top: 0, width: 672, height: 1024 },
+  chibi: { left: 847, top: 0, width: 672, height: 1024 },
+}
+
 export const portraits = [
-  { id: 'default', name: '默认形象', anime, chibi, poses, caption: 'AI 生成', credits: null },
+  { id: 'default', name: '默认形象', anime, chibi, poses, working, caption: 'AI 生成', credits: null },
 ]

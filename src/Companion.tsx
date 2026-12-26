@@ -29,30 +29,35 @@ function readPreference(): Preference {
 const Appearance = createContext({ ...initial, open: () => {}, hide: () => {} })
 export const useAppearance = () => useContext(Appearance)
 
-const cells = { smile: 0, hair: 1, thinking: 2, working: 3, waiting: 4, done: 5 }
+// Cell 3 on the original sheets is retired. Both working poses share a separate image.
+const cells = { smile: 0, hair: 1, thinking: 2, waiting: 4, done: 5 }
+
+function poseFrame(portrait: Portrait, style: Style, pose: Pose) {
+  if (pose === 'idle') return null
+  if (pose === 'working') {
+    const { src, sourceHeight } = portrait.working
+    return { src, sourceHeight, ...portrait.working[style] }
+  }
+  const sheet = portrait.poses[style]
+  const cell = cells[pose]
+  return { ...sheet, left: sheet.left[cell % 3], top: sheet.top[Math.floor(cell / 3)] }
+}
 
 export function PoseArtwork({ portrait, style, pose }: { portrait: Portrait; style: Style; pose: Pose }) {
-  const sheet = portrait.poses[style]
-  const cell = pose === 'idle' ? null : cells[pose]
-  const crop =
-    cell === null
-      ? undefined
-      : {
-          left: (-100 * sheet.left[cell % 3]) / sheet.width + '%',
-          top: (-100 * sheet.top[Math.floor(cell / 3)]) / sheet.height + '%',
-          height: (100 * sheet.sourceHeight) / sheet.height + '%',
-        }
-  const aspectRatio = cell === null ? (style === 'chibi' ? '1' : '2/3') : sheet.width + '/' + sheet.height
+  const frame = poseFrame(portrait, style, pose)
+  const src = frame?.src ?? portrait[style]
+  const crop = frame
+    ? {
+        left: (-100 * frame.left) / frame.width + '%',
+        top: (-100 * frame.top) / frame.height + '%',
+        height: (100 * frame.sourceHeight) / frame.height + '%',
+      }
+    : undefined
+  const aspectRatio = frame ? frame.width / frame.height : style === 'chibi' ? 1 : 2 / 3
   return (
     <span className="pose" data-pose={pose}>
       <span className="pose-cutout" style={{ aspectRatio }}>
-        <img
-          key={cell === null ? 'base' : 'sheet'}
-          draggable={false}
-          alt=""
-          src={cell === null ? portrait[style] : sheet.src}
-          style={crop}
-        />
+        <img key={src} draggable={false} alt="" src={src} style={crop} />
       </span>
     </span>
   )

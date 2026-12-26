@@ -2,6 +2,7 @@ import anime from './deepseek-whale/anime.png'
 import chibi from './deepseek-whale/chibi.png'
 import animeSheet from './deepseek-whale/anime-poses.png'
 import chibiSheet from './deepseek-whale/chibi-poses.png'
+import workingSheet from './deepseek-whale/working.png'
 import credits from './deepseek-whale/CREDITS.txt?raw'
 import { portraits as defaults } from './default'
 
@@ -12,6 +13,12 @@ export const portraits = [
     name: 'DeepSeek 鲸鱼娘',
     anime,
     chibi,
+    working: {
+      src: workingSheet,
+      sourceHeight: 1024,
+      anime: { left: 41, top: 0, width: 672, height: 1024 },
+      chibi: { left: 831, top: 94, width: 672, height: 930 },
+    },
     poses: {
       anime: {
         src: animeSheet,

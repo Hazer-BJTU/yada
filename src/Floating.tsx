@@ -1,6 +1,6 @@
 import { useEffect, useEffectEvent, useLayoutEffect, useState } from 'react'
 import { invoke } from '@tauri-apps/api/core'
-import { getCurrentWindow } from '@tauri-apps/api/window'
+import { currentMonitor, getCurrentWindow } from '@tauri-apps/api/window'
 import { MessageSquare, Shuffle, X } from 'lucide-react'
 import { portraits } from '@artwork'
 import { describe, feed } from './api'
@@ -108,12 +108,45 @@ export function Floating() {
 function FloatingPortrait({ id, style, status, shuffle }: View) {
   const portrait = portraits.find((p) => p.id === id) ?? portraits[0]
   const [idle, setIdle] = useState<IdlePose>('idle')
+  const [faceRight, setFaceRight] = useState(false)
   const pose = poseFor(status, idle)
   useEffect(() => {
-    // Decode only the active character's sheet before its first pose change.
-    const sheet = new Image()
-    sheet.src = portrait.poses[style].src
-    void sheet.decode().catch(() => {})
+    // Compare physical coordinates on the current monitor after a drag settles.
+    let revision = 0
+    let timer: number
+    function update() {
+      const request = ++revision
+      clearTimeout(timer)
+      timer = window.setTimeout(async () => {
+        try {
+          const [monitor, origin, size] = await Promise.all([
+            currentMonitor(),
+            win.outerPosition(),
+            win.outerSize(),
+          ])
+          if (monitor && request === revision) {
+            const { position, size: area } = monitor.workArea
+            setFaceRight(origin.x + size.width / 2 < position.x + area.width / 2)
+          }
+        } catch {
+          // Keep the last direction if a monitor disappears during a drag.
+        }
+      }, 80)
+    }
+    const binding = win.onMoved(update)
+    update()
+    return () => {
+      revision++
+      clearTimeout(timer)
+      void binding.then((off) => off())
+    }
+  }, [])
+  useEffect(() => {
+    for (const src of [portrait.poses[style].src, portrait.working.src]) {
+      const sheet = new Image()
+      sheet.src = src
+      void sheet.decode().catch(() => {})
+    }
   }, [portrait, style])
   useEffect(() => {
     if (status !== 'idle' || !shuffle) return
@@ -144,6 +177,7 @@ function FloatingPortrait({ id, style, status, shuffle }: View) {
       </div>
       <div
         className="pet-drag"
+        data-facing={pose === 'working' && faceRight ? 'right' : undefined}
         role="img"
         aria-label={portrait.name + ' · ' + (label || poseLabels[pose])}
         onMouseDown={(e) => {
