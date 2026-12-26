@@ -1,0 +1,129 @@
+import type { Frame } from './api.ts'
+
+export const idlePoses = ['idle', 'smile', 'hair'] as const
+export type IdlePose = (typeof idlePoses)[number]
+export const poseLabels = {
+  idle: '自然站立',
+  smile: '闭眼微笑',
+  hair: '整理头发',
+  thinking: '思考中',
+  working: '执行中',
+  waiting: '等待确认',
+  done: '已完成',
+}
+export type Pose = keyof typeof poseLabels
+
+export function nextIdle(current: IdlePose, random = Math.random): IdlePose {
+  const other = idlePoses.filter((p) => p !== current)
+  return other[Math.floor(random() * other.length)]
+}
+
+export function idleDelay(pose: IdlePose, random = Math.random) {
+  return pose === 'idle' ? 15000 + random() * 15000 : 5000 + random() * 5000
+}
+
+export const activityLabels = {
+  idle: '',
+  thinking: '思考中…',
+  working: '执行中…',
+  waiting: '等待确认',
+  question: '等待回答',
+  done: '已完成',
+  failed: '未完成',
+  cancelled: '已取消',
+}
+export type Status = keyof typeof activityLabels
+export type Activity = {
+  phase: Exclude<Status, 'waiting' | 'question'>
+  run: string
+  approvals: string[]
+  question: boolean
+}
+export const resting: Activity = { phase: 'idle', run: '', approvals: [], question: false }
+
+export function statusOf(activity: Activity): Status {
+  if (activity.approvals.length) return 'waiting'
+  if (activity.question) return 'question'
+  return activity.phase
+}
+
+export function poseFor(status: Status, idle: IdlePose): Pose {
+  switch (status) {
+    case 'idle':
+      return idle
+    case 'cancelled':
+      return 'idle'
+    case 'failed':
+    case 'question':
+      return 'waiting'
+    default:
+      return status
+  }
+}
+
+function worker(current: Activity, event: NonNullable<Frame['envelope']>, replay: boolean): Activity {
+  const run = event.run_id || ''
+  switch (event.event) {
+    case 'run_started':
+    case 'input_admitted':
+      return { ...resting, phase: 'thinking', run }
+    case 'input_rejected':
+      return replay || current.run ? current : { ...resting, phase: 'failed' }
+  }
+  if (run && current.run && run !== current.run) return current
+  switch (event.event) {
+    case 'tool_calls':
+    case 'tool_results':
+      return {
+        ...current,
+        run: run || current.run,
+        phase: event.event === 'tool_calls' ? 'working' : 'thinking',
+      }
+    case 'run_finished': {
+      if (replay) return resting
+      const status = event.data?.status
+      return {
+        ...resting,
+        phase: status === 'completed' ? 'done' : status === 'cancelled' ? 'cancelled' : 'failed',
+      }
+    }
+    default:
+      return current
+  }
+}
+
+// Observe only the selected session. A replay can restore work in progress but never celebrates old work.
+export function advance(current: Activity, id: string, frame: Frame): Activity {
+  if (!id) return resting
+  if (
+    frame.type === 'subscribed' &&
+    typeof frame.session === 'object' &&
+    frame.session?.session_id === id
+  ) {
+    let state = frame.replay_reset ? resting : current
+    for (const env of frame.transcript ?? []) {
+      if (env.session_id === id) state = worker(state, env, true)
+    }
+    const approvals = (frame.session.confirmations ?? []).map((c) => c.confirmation_id)
+    return { ...state, approvals, question: !!frame.questions?.length }
+  }
+  if (frame.session !== id) return current
+  switch (frame.type) {
+    case 'event':
+      return frame.envelope?.session_id === id ? worker(current, frame.envelope, false) : current
+    case 'connection':
+      return frame.connected === false ? resting : current
+    case 'confirmation': {
+      const key = frame.confirmation?.confirmation_id ?? ''
+      const approvals = current.approvals.filter((k) => k !== key)
+      if (frame.open) approvals.push(key)
+      else if (approvals.length === current.approvals.length) return current
+      return { ...current, approvals, phase: 'working' }
+    }
+    case 'questions':
+      if (!frame.questions?.length && !current.question) return current
+      return { ...current, question: !!frame.questions?.length, phase: 'working' }
+    default:
+      return current
+  }
+}

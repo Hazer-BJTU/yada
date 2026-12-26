@@ -15,10 +15,14 @@ YADA 是一个中文桌面客户端，支持悬浮对话、图形化配置和本
 
 ## 助手形象
 
-在连接页点「切换形象」，或在连接后点右上角的图片按钮。首次启动显示默认形象的 Q 版，切换角色或画风后会在本机记住选择。
+首次启动会在屏幕右下角显示透明悬浮助手，默认使用 Q 版。拖动角色可移动窗口，鼠标悬停时可以打开主窗口、手动更换待机姿态或隐藏助手。最小化主窗口可保留助手，退出主窗口时两个窗口一起关闭。
+
+在连接页点「切换形象」，或在连接后点右上角的图片按钮。可以预览七种姿态、切换角色和画风、开关悬浮窗与随机待机。点击「应用形象」后设置保存在本机。预览不会更改正在运行的任务。
+
+待机时会在自然站立、闭眼微笑、整理头发之间随机切换。助手跟随当前会话显示思考、执行工具、等待确认或回答等状态，任务结束后短暂显示结果再回到待机。审批与提问仍在 Hub 面板处理。
 
 - 默认形象 · AI 生成
-- [DeepSeek 鲸鱼娘](artwork/deepseek-whale/CREDITS.txt) 由 AI 根据[上善无形的原设](https://www.bilibili.com/opus/1231977657712771073)和 [ZipZipPipe 的二次设计](https://www.bilibili.com/opus/1231980045693616162)改绘。两张图按 [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/deed.zh-hans) 分享，仅限非商业用途。再分发时请保留署名、来源、许可和修改说明，改编后公开分享须采用相同许可。
+- [DeepSeek 鲸鱼娘](artwork/deepseek-whale/CREDITS.txt) 由 AI 根据[上善无形的原设](https://www.bilibili.com/opus/1231977657712771073)和 [ZipZipPipe 的二次设计](https://www.bilibili.com/opus/1231980045693616162)改绘。这组立绘与姿态图按 [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/deed.zh-hans) 分享，仅限非商业用途。再分发时请保留署名、来源、许可和修改说明，改编后公开分享须采用相同许可。
 
 <details>
 <summary>预览四张透明立绘</summary>

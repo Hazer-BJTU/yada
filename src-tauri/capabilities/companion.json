@@ -1,0 +1,11 @@
+{
+  "identifier": "companion",
+  "description": "Drag the floating portrait and exchange appearance and status events with the main window.",
+  "windows": ["companion"],
+  "permissions": [
+    "core:window:allow-start-dragging",
+    "core:event:allow-listen",
+    "core:event:allow-unlisten",
+    "core:event:allow-emit-to"
+  ]
+}

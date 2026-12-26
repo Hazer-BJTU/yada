@@ -19,13 +19,14 @@ import {
   Shield,
   X,
 } from 'lucide-react'
-import { call, connect, describe, disconnect } from './api'
+import { call, connect, describe, disconnect, feed } from './api'
 import type { Frame, Meta, Catalog, Session } from './api'
 import { identifier } from './config.ts'
 import type { Kind } from './config.ts'
 import { ConfigEditor, Field, discardEdits } from './ConfigEditor'
-import { Chat, feed, StartPage } from './Chat'
+import { Chat, StartPage } from './Chat'
 import { AppearanceButton, AppearanceProvider, Companion } from './Companion'
+import { Floating, useDesktopAssistant } from './Floating'
 import './style.css'
 
 const win = getCurrentWindow()
@@ -56,6 +57,7 @@ function App() {
     (s) => s.kind !== 'headless' && catalog.launch.includes(s.spec?.launchConfig ?? ''),
   )
   const current = list.find((s) => s.session_id === active)
+  useDesktopAssistant(current?.connected ? active : '', setError)
 
   const refresh = useCallback(async () => {
     const sequence = ++load.current
@@ -539,8 +541,14 @@ function App() {
   )
 }
 
+const floating = win.label === 'companion'
+if (floating) document.documentElement.classList.add('floating-page')
 createRoot(document.getElementById('root')!).render(
-  <AppearanceProvider>
-    <App />
-  </AppearanceProvider>,
+  floating ? (
+    <Floating />
+  ) : (
+    <AppearanceProvider>
+      <App />
+    </AppearanceProvider>
+  ),
 )

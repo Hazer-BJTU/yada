@@ -712,12 +712,121 @@ textarea {
   right: 8px;
   color: #20654d;
 }
-.art-options img {
-  display: block;
+.art-options .pose {
+  height: clamp(104px, 25vh, 190px);
+}
+.pose-preview,
+.pet-settings {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+.pose-preview select {
+  width: 140px;
+  height: 33px;
+  padding: 4px 9px;
+  font-size: 13px;
+}
+.pet-settings {
+  margin: 8px 0 12px;
+}
+.pet-settings .toggle {
+  gap: 9px;
+  min-height: 30px;
+}
+.pose {
+  display: flex;
+  justify-content: center;
   width: 100%;
-  height: clamp(132px, 31vh, 218px);
-  object-fit: contain;
+  height: 100%;
+  overflow: hidden;
+  pointer-events: none;
+}
+.pose-cutout {
+  display: block;
+  position: relative;
+  height: 100%;
+  flex: none;
+  overflow: hidden;
+}
+.pose img {
+  position: absolute;
+  top: 0;
+  left: 0;
+  height: 100%;
+  width: auto;
+  max-width: none;
+}
+.floating-page,
+.floating-page body {
+  background: transparent;
+}
+.floating {
+  display: grid;
+  grid-template-rows: 38px minmax(0, 1fr);
+  padding: 0 2px 4px;
   user-select: none;
+}
+.pet-caption,
+.pet-controls {
+  grid-area: 1 / 1;
+  margin: auto;
+  display: flex;
+  padding: 4px 11px;
+  border-radius: 16px;
+  font-size: 12px;
+  background: #fff;
+  border: 1px solid #cbd1da;
+  box-shadow: 0 1px 4px #121a2420;
+}
+.pet-caption:empty,
+.floating:hover .pet-caption,
+.floating:has(:focus-visible) .pet-caption {
+  visibility: hidden;
+}
+.pet-controls {
+  opacity: 0;
+  pointer-events: none;
+  padding: 1px 5px;
+}
+.floating:hover .pet-controls,
+.floating:has(:focus-visible) .pet-controls {
+  opacity: 1;
+  pointer-events: auto;
+}
+.pet-controls button {
+  padding: 6px 9px;
+  border: none;
+  border-radius: 14px;
+}
+.pet-controls svg {
+  width: 15px;
+  height: 15px;
+}
+.pet-drag {
+  grid-area: 2 / 1;
+  min-width: 0;
+  cursor: grab;
+}
+.pet-drag:active {
+  cursor: grabbing;
+}
+@media (max-height: 580px) {
+  .appearance {
+    padding: 11px 15px;
+  }
+  .art-styles,
+  .art-options {
+    margin: 7px 0;
+  }
+  .pet-settings {
+    margin: 5px 0;
+  }
+  .art-options button {
+    padding: 8px 3px;
+  }
 }
 .appearance details {
   margin-top: 6px;

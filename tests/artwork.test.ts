@@ -16,9 +16,10 @@ for (const mode of ['production', 'no-whale']) {
       .join('\n')
 
     const roles = mode === 'production' ? ['default', 'deepseek-whale'] : ['default']
-    assert.equal(images.length, roles.length * 2)
+    const files = ['anime', 'chibi', 'anime-poses', 'chibi-poses']
+    assert.equal(images.length, roles.length * files.length)
     for (const role of roles) {
-      for (const style of ['anime', 'chibi']) {
+      for (const style of files) {
         const path = `artwork/${role}/${style}.png`
         const source = await readFile(path)
         assert.ok(

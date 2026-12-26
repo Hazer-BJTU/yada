@@ -2,13 +2,15 @@ import { createContext, useContext, useLayoutEffect, useRef, useState } from 're
 import type { ReactNode } from 'react'
 import { Check, Image, X } from 'lucide-react'
 import { portraits } from '@artwork'
+import { poseLabels } from './activity'
+import type { Pose } from './activity'
 
 type Portrait = (typeof portraits)[number]
-type Style = 'chibi' | 'anime'
-type Preference = { portrait: Portrait; style: Style }
+export type Style = 'chibi' | 'anime'
+type Preference = { portrait: Portrait; style: Style; floating: boolean; shuffle: boolean }
 const styleLabels = { chibi: 'Q 版', anime: '动漫立绘' } as const
 const key = 'companion.appearance.v1'
-const initial: Preference = { portrait: portraits[0], style: 'chibi' }
+const initial: Preference = { portrait: portraits[0], style: 'chibi', floating: true, shuffle: true }
 
 function readPreference(): Preference {
   try {
@@ -16,13 +18,45 @@ function readPreference(): Preference {
     return {
       portrait: portraits.find((p) => p.id === value?.id) ?? initial.portrait,
       style: value?.style === 'anime' ? 'anime' : 'chibi',
+      floating: value?.floating !== false,
+      shuffle: value?.shuffle !== false,
     }
   } catch {
     return initial
   }
 }
 
-const Appearance = createContext({ ...initial, open: () => {} })
+const Appearance = createContext({ ...initial, open: () => {}, hide: () => {} })
+export const useAppearance = () => useContext(Appearance)
+
+const cells = { smile: 0, hair: 1, thinking: 2, working: 3, waiting: 4, done: 5 }
+
+export function PoseArtwork({ portrait, style, pose }: { portrait: Portrait; style: Style; pose: Pose }) {
+  const sheet = portrait.poses[style]
+  const cell = pose === 'idle' ? null : cells[pose]
+  const crop =
+    cell === null
+      ? undefined
+      : {
+          left: (-100 * sheet.left[cell % 3]) / sheet.width + '%',
+          top: (-100 * sheet.top[Math.floor(cell / 3)]) / sheet.height + '%',
+          height: (100 * sheet.sourceHeight) / sheet.height + '%',
+        }
+  const aspectRatio = cell === null ? (style === 'chibi' ? '1' : '2/3') : sheet.width + '/' + sheet.height
+  return (
+    <span className="pose" data-pose={pose}>
+      <span className="pose-cutout" style={{ aspectRatio }}>
+        <img
+          key={cell === null ? 'base' : 'sheet'}
+          draggable={false}
+          alt=""
+          src={cell === null ? portrait[style] : sheet.src}
+          style={crop}
+        />
+      </span>
+    </span>
+  )
+}
 
 export function Companion() {
   const { portrait, style } = useContext(Appearance)
@@ -48,24 +82,37 @@ export function AppearanceButton({ label = false }: { label?: boolean }) {
 export function AppearanceProvider({ children }: { children: ReactNode }) {
   const [current, setCurrent] = useState(readPreference)
   const [draft, setDraft] = useState<Preference | null>(null)
+  const [preview, setPreview] = useState<Pose>('idle')
   const dialog = useRef<HTMLDialogElement>(null)
   const visible = draft !== null
   useLayoutEffect(() => {
     if (visible) dialog.current?.showModal()
   }, [visible])
 
-  function apply(selection: Preference) {
+  function save(selection: Preference) {
     setCurrent(selection)
     try {
-      localStorage.setItem(key, JSON.stringify({ id: selection.portrait.id, style: selection.style }))
+      const { portrait, ...options } = selection
+      localStorage.setItem(key, JSON.stringify({ id: portrait.id, ...options }))
     } catch {
       // Keep the selection for this window when persistent WebView storage is disabled.
     }
-    dialog.current?.close()
   }
 
   return (
-    <Appearance.Provider value={{ ...current, open: () => setDraft(current) }}>
+    <Appearance.Provider
+      value={{
+        ...current,
+        open: () => {
+          setPreview('idle')
+          setDraft(current)
+        },
+        hide: () => {
+          save({ ...current, floating: false })
+          setDraft((old) => old && { ...old, floating: false })
+        },
+      }}
+    >
       {children}
       <dialog
         ref={dialog}
@@ -100,11 +147,42 @@ export function AppearanceProvider({ children }: { children: ReactNode }) {
                   aria-pressed={draft.portrait.id === portrait.id}
                   onClick={() => setDraft({ ...draft, portrait })}
                 >
-                  <img src={portrait[draft.style]} alt="" draggable={false} />
+                  <PoseArtwork portrait={portrait} style={draft.style} pose={preview} />
                   {portrait.name}
                   {draft.portrait.id === portrait.id && <Check aria-hidden="true" />}
                 </button>
               ))}
+            </div>
+            <label className="pose-preview">
+              预览姿态
+              <select value={preview} onChange={(event) => setPreview(event.target.value as Pose)}>
+                {Object.entries(poseLabels).map(([pose, label]) => (
+                  <option value={pose} key={pose}>
+                    {label}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <div className="pet-settings">
+              <label className="toggle">
+                显示悬浮助手
+                <input
+                  type="checkbox"
+                  role="switch"
+                  checked={draft.floating}
+                  onChange={(e) => setDraft({ ...draft, floating: e.target.checked })}
+                />
+              </label>
+              <label className="toggle">
+                随机待机
+                <input
+                  type="checkbox"
+                  role="switch"
+                  checked={draft.shuffle}
+                  disabled={!draft.floating}
+                  onChange={(e) => setDraft({ ...draft, shuffle: e.target.checked })}
+                />
+              </label>
             </div>
             <small className="byline">{draft.portrait.caption}</small>
             {draft.portrait.credits && (
@@ -118,7 +196,13 @@ export function AppearanceProvider({ children }: { children: ReactNode }) {
             <div className="row">
               <div className="grow" />
               <button onClick={() => dialog.current?.close()}>取消</button>
-              <button className="primary" onClick={() => apply(draft)}>
+              <button
+                className="primary"
+                onClick={() => {
+                  save(draft)
+                  dialog.current?.close()
+                }}
+              >
                 应用形象
               </button>
             </div>

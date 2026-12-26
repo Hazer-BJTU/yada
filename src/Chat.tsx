@@ -1,10 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
 import { ArrowUp, CircleStop, MessageSquare, Play, Shield, Square } from 'lucide-react'
-import { call, describe } from './api'
+import { call, describe, feed } from './api'
 import type { Session, Frame } from './api'
 import { Companion } from './Companion'
 
-export const feed = new EventTarget()
 const parts = (list: unknown) =>
   Array.isArray(list)
     ? list

@@ -1,5 +1,7 @@
 import { Channel, invoke } from '@tauri-apps/api/core'
 
+export const feed = new EventTarget()
+
 export interface Catalog {
   launch: string[]
   worker: string[]
@@ -10,6 +12,7 @@ export interface Session {
   kind?: string
   connected: boolean
   can_start?: boolean
+  confirmations?: { confirmation_id: string }[]
   spec: { launchConfig?: string; workerConfig?: string; model?: string }
   process?: { state: string; process_group_cleanup_pending?: boolean }
   child_job_cleanup_pending?: boolean
@@ -22,6 +25,10 @@ export interface Frame {
   session?: string | Session
   request_id?: string
   open?: boolean
+  connected?: boolean
+  confirmation?: { confirmation_id: string }
+  transcript?: NonNullable<Frame['envelope']>[]
+  replay_reset?: boolean
   process?: { state: string; stop_requested?: boolean }
   message?: string
   questions?: unknown[]
