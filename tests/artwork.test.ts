@@ -15,7 +15,7 @@ for (const mode of ['production', 'no-whale']) {
       .map((item) => item.code)
       .join('\n')
 
-    const roles = mode === 'production' ? ['deepseek-whale', 'red-panda'] : ['red-panda']
+    const roles = mode === 'production' ? ['default', 'deepseek-whale'] : ['default']
     assert.equal(images.length, roles.length * 2)
     for (const role of roles) {
       for (const style of ['anime', 'chibi']) {
@@ -28,7 +28,8 @@ for (const mode of ['production', 'no-whale']) {
       }
     }
 
-    assert.match(scripts, /小熊猫档案员/)
+    assert.match(scripts, /默认形象/)
+    assert.match(scripts, /AI 生成/)
     for (const marker of [
       'deepseek-whale',
       '鲸鱼娘',

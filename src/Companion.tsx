@@ -106,13 +106,15 @@ export function AppearanceProvider({ children }: { children: ReactNode }) {
                 </button>
               ))}
             </div>
-            <small className="byline">{draft.portrait.attribution}</small>
-            <details key={draft.portrait.id}>
-              <summary>素材来源与使用说明</summary>
-              <div className="art-notes" tabIndex={0}>
-                {draft.portrait.credits}
-              </div>
-            </details>
+            <small className="byline">{draft.portrait.caption}</small>
+            {draft.portrait.credits && (
+              <details key={draft.portrait.id}>
+                <summary>素材来源与使用说明</summary>
+                <div className="art-notes" tabIndex={0}>
+                  {draft.portrait.credits}
+                </div>
+              </details>
+            )}
             <div className="row">
               <div className="grow" />
               <button onClick={() => dialog.current?.close()}>取消</button>

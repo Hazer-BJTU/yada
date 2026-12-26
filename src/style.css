@@ -720,8 +720,11 @@ textarea {
   user-select: none;
 }
 .appearance details {
-  margin: 6px 0 15px;
+  margin-top: 6px;
   font-size: 13px;
+}
+.appearance .row:last-child {
+  margin-top: 15px;
 }
 .appearance summary {
   cursor: pointer;

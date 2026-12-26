@@ -6,7 +6,7 @@ export default defineConfig(({ mode }) => ({
   // Select the entry point before Vite walks the asset graph.
   resolve: {
     alias: {
-      '@artwork': mode === 'no-whale' ? '/artwork/red-panda/index.ts' : '/artwork/index.ts',
+      '@artwork': mode === 'no-whale' ? '/artwork/default/index.ts' : '/artwork/index.ts',
     },
   },
   build: { outDir: mode === 'no-whale' ? 'dist-no-whale' : 'dist' },
