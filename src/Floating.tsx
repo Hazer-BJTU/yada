@@ -1,10 +1,18 @@
-import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from 'react'
+import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { invoke } from '@tauri-apps/api/core'
 import { currentMonitor, getCurrentWindow } from '@tauri-apps/api/window'
-import { MessageSquare, Shuffle, X, PenLine, Mic, Square } from 'lucide-react'
+import { MessageSquare, Shuffle, X, Settings2, ChevronDown } from 'lucide-react'
 import { portraits } from '@artwork'
 import { describe, feed } from './api'
-import type { Frame } from './api'
+import { Chat } from './Chat'
+import {
+  chatSnapshot,
+  childSessions,
+  handleChat,
+  type ChatSnapshot,
+  type ChatEvent,
+} from './companionChat'
+import type { Frame, Session } from './api'
 import {
   activityLabels,
   advance,
@@ -25,26 +33,13 @@ import { applyTheme, type Preferences } from './Preferences'
 import type { Dictation } from './voice'
 
 const win = getCurrentWindow()
-type Edit = {
-  kind: 'draft' | 'send' | 'close' | 'mic' | 'cancelVoice'
-  owner: string
-  serial: number
-  text: string
-  target: string
-}
-type Action = 'ready' | 'hide' | 'open' | 'quick' | Edit
-type Quick = {
-  owner: string
-  serial: number
-  text: string
-  session: string
-  target: string
-  action: string
-  pending: number
-  error: string
-  voice: Dictation['stage']
-}
+type Action = 'ready' | 'hide' | 'open' | 'close' | 'toggle_chat' | ChatEvent
 type View = {
+  source: number
+  focus: number
+  revision: number
+  chatWidth: number
+  chatHeight: number
   id: string
   style: Style
   status: Status
@@ -53,7 +48,7 @@ type View = {
   theme: string
   pending: number
   version?: string
-  quick?: Quick
+  chat?: ChatSnapshot
 }
 
 function useStatus(session: string) {
@@ -80,107 +75,104 @@ function useStatus(session: string) {
   return status
 }
 
-// Only send the current draft while the user has explicitly opened the small editor.
+// The open/closed state belongs to the window, independent of Worker instances.
 export function useDesktopAssistant(
   chat: Conversation | undefined,
+  sessions: Session[],
+  choices: string[],
   prefs: Preferences,
   voice: Dictation,
   onError: (msg: string) => void,
   openMain: () => void,
+  select: (id: string) => void,
 ) {
-  const { portrait, style, floating, shuffle, hide, personal, version: pictureVersion } = useAppearance()
-  const status = useStatus(chat?.session.connected ? chat.id : '')
+  const {
+    portrait,
+    style,
+    floating,
+    shuffle,
+    setFloating,
+    personal,
+    version: pictureVersion,
+  } = useAppearance()
+  const phase = useStatus(chat?.session.connected ? chat.id : '')
+  const childWaiting = chat && childSessions(sessions, chat.id).some((c) => c.confirmations?.length)
+  const status = childWaiting ? 'waiting' : phase
   const [listening, setListening] = useState(false)
-  const [editor, setEditor] = useState<{ chat: Conversation; owner: string } | null>(null)
-  const serial = useRef(0)
-  const visible = floating && !(prefs.avoid && chat?.session.computer_use?.access.observe && !!chat.run)
-  const quick = !!(editor && editor.chat === chat && visible)
-  const releaseQuick = () => setEditor(null)
+  const [expanded, expand] = useState(false)
+  const [focus, setFocus] = useState(0)
+  const [override, reveal] = useState('')
+  const editor = useMemo(() => ({ owner: crypto.randomUUID(), serial: 0 }), [chat?.mem])
+  const version = chat?.snapshot()
+  const revision = useRef(0)
+  const avoiding =
+    chat?.run &&
+    prefs.avoid &&
+    chat.session.computer_use?.access.observe &&
+    !chat.prompts.length &&
+    !chat.questions.length &&
+    !childWaiting &&
+    override !== chat.target
+  const visible = floating && !avoiding
+  const opened = !!(expanded && floating && chat)
+  function showChat() {
+    if (!floating) setFloating(true)
+    if (avoiding && chat) reveal(chat.target)
+    expand(true)
+    setFocus((f) => f + 1)
+  }
   useEffect(() => {
-    if (!quick && editor) setEditor(null)
-  }, [quick, editor])
+    if (!floating) expand(false)
+    if (!opened || !visible) voice.cancel()
+  }, [floating, opened, visible])
   const publish = useEffectEvent(() => {
-    const view: View | null = visible
-      ? {
-          id: portrait.id,
-          style,
-          shuffle,
-          status,
-          version: personal ? pictureVersion : '',
-          scale: prefs.scale / 100,
-          theme: prefs.theme,
-          pending: chat?.pending ?? 0,
-          quick:
-            quick && editor && chat
-              ? {
-                  owner: editor.owner,
-                  serial: serial.current,
-                  text: chat.mem.draft,
-                  session: chat.id,
-                  target: chat.target,
-                  action: chat.action,
-                  pending: chat.pending,
-                  error: chat.error,
-                  voice: voice.stage,
-                }
-              : undefined,
-        }
-      : null
+    const view: View = {
+      source: performance.timeOrigin,
+      revision: ++revision.current,
+      id: portrait.id,
+      style,
+      shuffle,
+      status,
+      focus,
+      version: personal ? pictureVersion : '',
+      scale: prefs.scale,
+      chatWidth: prefs.chatWidth,
+      chatHeight: prefs.chatHeight,
+      theme: prefs.theme,
+      pending: chat?.pending ?? 0,
+      chat: opened && chat ? chatSnapshot(chat, editor, sessions, choices, voice.stage) : undefined,
+    }
     return win.emitTo('companion', 'companion-view', view)
   })
   const report = useEffectEvent((e: unknown) => onError('悬浮助手操作失败。' + describe(e)))
   const handle = useEffectEvent(async (action: Action) => {
     if (action === 'ready') {
-      await publish()
+      if (visible) await publish()
       return
     }
     if (action === 'hide') {
-      releaseQuick()
-      hide()
+      setFloating(false)
       return
     }
-    if (action === 'quick' && visible && chat) {
-      if (quick) releaseQuick()
-      else {
-        serial.current = 0
-        setEditor({ chat, owner: crypto.randomUUID() })
-      }
+    if (action === 'close') {
+      expand(false)
       return
     }
-    if (action === 'open' || action === 'quick') {
-      releaseQuick()
-      await win.show()
-      await win.unminimize()
-      await win.setFocus()
+    if (action === 'toggle_chat' && chat) {
+      if (opened && visible) expand(false)
+      else showChat()
+      return
+    }
+    if (action === 'open' || action === 'toggle_chat') {
       openMain()
+      await revealMain()
       return
     }
-    if (
-      typeof action !== 'object' ||
-      !action ||
-      !quick ||
-      !editor ||
-      editor.owner !== action.owner ||
-      !chat ||
-      action.serial <= serial.current ||
-      typeof action.text !== 'string'
-    )
-      return
-    serial.current = action.serial
-    chat.setDraft(action.text)
-    if (action.kind === 'close') releaseQuick()
-    if (action.kind === 'send' && voice.stage === 'idle') chat.submit(action.text, action.target)
-    if (action.kind === 'mic') {
-      if (prefs.speech.mode === 'off') {
-        await win.show()
-        await win.unminimize()
-        await win.setFocus()
-        releaseQuick()
-      }
-      voice.toggle(chat)
-    }
-    if (action.kind === 'cancelVoice') voice.cancel()
-    await publish()
+    if (!action || typeof action !== 'object' || !opened || !chat || action.owner !== editor.owner) return
+    if (action.command.kind === 'mic' && prefs.speech.mode === 'off') await revealMain()
+    handleChat(chat, editor, sessions, action, voice, (id) => {
+      if (choices.includes(id)) select(id)
+    })
   })
   useEffect(() => {
     const binding = win.listen<Action>('companion-action', (e) => {
@@ -196,14 +188,14 @@ export function useDesktopAssistant(
     let stale = false
     invoke('set_companion_window', { visible })
       .then(() => {
-        if (!stale) return publish()
+        if (!stale && (visible || !floating)) return publish()
       })
       .catch(report)
     return () => {
       stale = true
     }
   }, [listening, visible])
-  const version = chat?.snapshot()
+  const choiceKey = JSON.stringify(choices)
   useEffect(() => {
     if (visible && listening) void publish().catch(report)
   }, [
@@ -213,128 +205,118 @@ export function useDesktopAssistant(
     status,
     visible,
     listening,
-    editor,
+    opened,
     version,
     chat,
+    sessions,
+    choiceKey,
     prefs,
     voice.stage,
     personal,
     pictureVersion,
+    focus,
   ])
-  return { quick, releaseQuick }
+  return { showChat, closeChat: () => expand(false) }
+}
+
+async function revealMain() {
+  await win.show()
+  await win.unminimize()
+  await win.setFocus()
 }
 
 const request = (action: Action) => win.emitTo('main', 'companion-action', action)
+type Rect = { x: number; y: number; width: number; height: number }
+type Layout = { dpi: number; pet: Rect; chat: Rect | null }
 
-function QuickComposer({ q }: { q: Quick }) {
-  const [text, setText] = useState(q.text)
-  const sent = useRef(0)
-  const [sending, setSending] = useState(false)
-  const field = useRef<HTMLTextAreaElement>(null)
-  useEffect(() => {
-    if (q.serial >= sent.current) {
-      setText(q.text)
-      setSending(false)
-    }
-  }, [q.text, q.serial])
-  useEffect(() => {
-    field.current?.focus()
-  }, [])
-  const command = (kind: Edit['kind'], value = text) => {
-    if (kind === 'send') setSending(true)
-    void request({ kind, owner: q.owner, serial: ++sent.current, target: q.target, text: value }).catch(
-      () => setSending(false),
-    )
-  }
-  const blocked = !text.trim() || sending || q.action === 'blocked' || q.voice !== 'idle'
-  return (
-    <section className="quick-card">
-      <div className="row">
-        <strong className="ellipsis">{q.session}</strong>
-        <div className="grow" />
-        {q.pending > 0 && <small>待合入 {q.pending}</small>}
-        <button className="icon" title="收起" onClick={() => command('close')}>
-          <X />
-        </button>
-      </div>
-      <textarea
-        ref={field}
-        aria-label="快捷消息"
-        rows={3}
-        value={text}
-        readOnly={sending}
-        placeholder={q.action === 'steer' ? '补充当前任务…' : '输入消息…'}
-        onChange={(e) => {
-          setText(e.target.value)
-          command('draft', e.target.value)
-        }}
-        onKeyDown={(e) => {
-          if (e.nativeEvent.isComposing || e.keyCode === 229) return
-          if (e.key === 'Escape') {
-            e.preventDefault()
-            command('close')
-          }
-          if (e.key === 'Enter' && !e.shiftKey) {
-            e.preventDefault()
-            if (!blocked) command('send')
-          }
-        }}
-      />
-      <div className="row">
-        <button
-          className="icon"
-          title="语音输入"
-          disabled={['requesting', 'transcribing'].includes(q.voice)}
-          onClick={() => command('mic')}
-        >
-          {q.voice === 'recording' ? <Square /> : <Mic />}
-        </button>
-        {q.voice !== 'idle' && (
-          <button className="link" onClick={() => command('cancelVoice')}>
-            取消听写
-          </button>
-        )}
-        <small className="ellipsis" title={q.error}>
-          {q.error ||
-            (q.voice === 'recording'
-              ? '录音中'
-              : q.voice === 'transcribing'
-                ? '转写中…'
-                : q.action === 'blocked'
-                  ? '暂不能发送'
-                  : q.action === 'steer'
-                    ? 'Enter 追加'
-                    : 'Enter 发送')}
-        </small>
-        <div className="grow" />
-        <button className="primary" disabled={blocked} onClick={() => command('send')}>
-          {q.action === 'steer' ? '追加' : '发送'}
-        </button>
-      </div>
-    </section>
-  )
+function box(rect: Rect, dpi: number) {
+  return { left: rect.x / dpi, top: rect.y / dpi, width: rect.width / dpi, height: rect.height / dpi }
 }
 
 export function Floating() {
-  const [view, setView] = useState<View | null>(null)
+  const [view, setView] = useState<View>()
+  const [layout, setLayout] = useState<Layout>()
+  const [monitor, redraw] = useState(0)
+  const [error, fail] = useState('')
+  const lastFocus = useRef(0)
   useEffect(() => {
-    const binding = win.listen<View | null>('companion-view', (e) => setView(e.payload))
+    const binding = win.listen<View>('companion-view', ({ payload }) => {
+      // A reloaded controller begins a new revision sequence.
+      setView((prev) =>
+        prev &&
+        (prev.source > payload.source ||
+          (prev.source === payload.source && prev.revision >= payload.revision))
+          ? prev
+          : payload,
+      )
+    })
+    const dpi = win.listen('companion-dpi', () => redraw((n) => n + 1))
     void binding.then(() => request('ready'))
     return () => {
       void binding.then((off) => off())
+      void dpi.then((off) => off())
     }
   }, [])
-  const expanded = !!view?.quick
-  const scale = view?.scale
+  const expanded = !!view?.chat
+  const { scale, chatWidth, chatHeight, theme, focus } = view ?? {}
   useEffect(() => {
-    if (!view) return
-    applyTheme(view.theme ?? 'system')
-    void invoke('quick_window', { expand: expanded, scale: scale ?? 1 })
-  }, [expanded, scale, view?.theme])
-  return view && <FloatingPortrait key={view.id + view.style} {...view} />
+    if (theme) applyTheme(theme)
+  }, [theme])
+  // No transcript, typing, voice, theme or session state can trigger a resize.
+  useLayoutEffect(() => {
+    if (scale === undefined || focus === undefined) return
+    let stale = false
+    const sizing = { expanded, scale, chatWidth, chatHeight }
+    void invoke<Layout>('arrange_companion', { sizing, focus: expanded && lastFocus.current !== focus })
+      .then((next) => {
+        if (!stale) {
+          if (expanded) lastFocus.current = focus
+          setLayout(next)
+          fail('')
+        }
+      })
+      .catch((e) => {
+        if (!stale) fail(describe(e))
+      })
+    return () => {
+      stale = true
+    }
+  }, [expanded, scale, chatWidth, chatHeight, focus, monitor])
+  if (error) return <button onClick={() => redraw((n) => n + 1)}>重试 · {error}</button>
+  if (!view || !layout) return null
+  const chat = view.chat
+  return (
+    <main className="desktop" data-status={view.status}>
+      <div className="pet-slot" style={box(layout.pet, layout.dpi)}>
+        <FloatingPortrait key={view.id + view.style} {...view} pet={layout.pet} />
+      </div>
+      {chat && layout.chat && (
+        <div className="chat-slot" style={box(layout.chat, layout.dpi)}>
+          <Chat
+            key={chat.owner}
+            view={chat}
+            focus={view.focus}
+            dispatch={(command) => request({ owner: chat.owner, target: chat.target, command })}
+            close={() => void request('close')}
+            manage={() => void request('open')}
+            drag={() => void win.startDragging()}
+          />
+        </div>
+      )}
+    </main>
+  )
 }
 
-function FloatingPortrait({ id, style, status, shuffle, quick, pending, version }: View) {
+function FloatingPortrait({
+  id,
+  style,
+  status,
+  shuffle,
+  chat,
+  pending,
+  version,
+  pet,
+}: View & { pet: Rect }) {
   const portrait = portraits.find((p) => p.id === id) ?? portraits[0]
   const [idle, setIdle] = useState<IdlePose>('idle')
   const [faceRight, setFaceRight] = useState(false)
@@ -350,14 +332,10 @@ function FloatingPortrait({ id, style, status, shuffle, quick, pending, version 
       clearTimeout(timer)
       timer = window.setTimeout(async () => {
         try {
-          const [monitor, origin, size] = await Promise.all([
-            currentMonitor(),
-            win.outerPosition(),
-            win.outerSize(),
-          ])
+          const [monitor, origin] = await Promise.all([currentMonitor(), win.outerPosition()])
           if (monitor && request === revision) {
             const { position, size: area } = monitor.workArea
-            setFaceRight(origin.x + size.width / 2 < position.x + area.width / 2)
+            setFaceRight(origin.x + pet.x + pet.width / 2 < position.x + area.width / 2)
           }
         } catch {
           // Keep the last direction if a monitor disappears during a drag.
@@ -371,7 +349,7 @@ function FloatingPortrait({ id, style, status, shuffle, quick, pending, version 
       clearTimeout(timer)
       void binding.then((off) => off())
     }
-  }, [])
+  }, [pet.x, pet.width])
   useEffect(() => {
     const sheet = new Image()
     sheet.src = portrait.poses[style]
@@ -387,20 +365,16 @@ function FloatingPortrait({ id, style, status, shuffle, quick, pending, version 
   }, [status, shuffle])
   const label = activityLabels[status] + (pending ? ' · 待合入 ' + pending : '')
   return (
-    <main
-      className={'floating' + (quick ? ' expanded' : '')}
-      data-status={status}
-      onContextMenu={(e) => e.preventDefault()}
-    >
+    <div className="floating" onContextMenu={(e) => e.preventDefault()}>
       <div className="pet-caption" role="status">
         {label}
       </div>
       <div className="pet-controls">
-        <button title="快捷输入" onClick={() => void request('quick')}>
-          <PenLine />
+        <button title={chat ? '收起对话' : '打开对话'} onClick={() => void request('toggle_chat')}>
+          {chat ? <ChevronDown /> : <MessageSquare />}
         </button>
-        <button title="打开主窗口" onClick={() => void request('open')}>
-          <MessageSquare />
+        <button title="会话管理" onClick={() => void request('open')}>
+          <Settings2 />
         </button>
         {status === 'idle' && (
           <button title="换个姿势" onClick={() => setIdle(nextIdle(idle))}>
@@ -426,7 +400,6 @@ function FloatingPortrait({ id, style, status, shuffle, quick, pending, version 
           <PoseArtwork portrait={portrait} style={style} pose={pose} />
         )}
       </div>
-      {quick && <QuickComposer key={quick.owner} q={quick} />}
-    </main>
+    </div>
   )
 }

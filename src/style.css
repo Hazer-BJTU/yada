@@ -648,9 +648,6 @@ textarea {
   text-align: center;
   padding: 16px;
 }
-.welcome .portrait {
-  height: clamp(95px, 22vh, 155px);
-}
 .welcome .row {
   margin-top: 14px;
 }
@@ -764,7 +761,9 @@ textarea {
   background: transparent;
 }
 .floating {
+  height: 100%;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   grid-template-rows: 38px minmax(0, 1fr);
   padding: 0 2px 4px;
   user-select: none;
@@ -806,6 +805,7 @@ textarea {
   height: 15px;
 }
 .pet-drag {
+  min-height: 0;
   grid-area: 2 / 1;
   min-width: 0;
   cursor: grab;
@@ -888,9 +888,6 @@ textarea {
     min-width: 90px;
   }
 }
-.compact aside {
-  display: none;
-}
 @media (max-width: 620px) {
   .connect {
     display: block;
@@ -954,8 +951,5 @@ textarea {
   }
   .join p {
     margin: 0;
-  }
-  .welcome .portrait {
-    height: 80px;
   }
 }

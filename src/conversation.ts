@@ -228,17 +228,22 @@ export class Conversation {
   busy(id: string) {
     return this.pendingAction.has(id)
   }
-  decide(item: ConfirmationPrompt, allow: boolean) {
+  decide(item: ConfirmationPrompt, allow: boolean, child?: Session) {
+    const worker = child ? child.identity?.worker_id : this.worker
+    const prompts = child ? child.confirmations : this.prompts
     if (
-      !this.prompts.includes(item) ||
+      (child && (child.kind !== 'headless' || child.subagent?.parent !== this.id)) ||
+      !prompts?.includes(item) ||
       !item.verified ||
-      item.worker_id !== this.worker ||
+      !worker ||
+      item.worker_id !== worker ||
       item.state !== 'awaiting-decision' ||
       (allow && item.arguments_truncated)
     )
       return
     this.operation('confirm', item.confirmation_id, {
-      worker: this.worker,
+      ...(child ? { parent: this.id, session: child.session_id } : {}),
+      worker,
       run: item.run_id,
       prompt: item.confirmation_id,
       request: token(),

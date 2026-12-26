@@ -9,15 +9,28 @@ const key = 'desktop.preferences.v2'
 export const defaults = {
   theme: 'system',
   scale: 100,
+  chatWidth: 440,
+  chatHeight: 560,
   shortcut: 'Ctrl+Alt+Space',
   avoid: true,
   speech: speechDefaults,
 }
 export type Preferences = typeof defaults
+const sizes = {
+  scale: { label: '助手大小', min: 50, max: 300, step: 5, unit: '%' },
+  chatWidth: { label: '对话宽度', min: 340, max: 800, step: 10, unit: ' px' },
+  chatHeight: { label: '对话高度', min: 360, max: 960, step: 10, unit: ' px' },
+}
+const sizeKeys = Object.keys(sizes) as (keyof typeof sizes)[]
 export function loadPreferences(): Preferences {
   try {
     const saved = JSON.parse(localStorage.getItem(key) || '{}')
-    return { ...defaults, ...saved, speech: { ...speechDefaults, ...saved.speech, key: '' } }
+    const p = { ...defaults, ...saved, speech: { ...speechDefaults, ...saved.speech, key: '' } }
+    for (const k of sizeKeys) {
+      const { min, max } = sizes[k]
+      p[k] = Number.isFinite(p[k]) ? Math.min(max, Math.max(min, p[k])) : defaults[k]
+    }
+    return p
   } catch {
     return defaults
   }
@@ -104,27 +117,55 @@ export function PreferencesDialog({
           </select>
         </label>
         <label>
-          助手大小
-          <select value={p.scale} onChange={(e) => set({ ...p, scale: Number(e.target.value) })}>
-            {[75, 100, 125, 150].map((n) => (
-              <option key={n} value={n}>
-                {n}%
-              </option>
+          悬浮对话热键
+          <select value={p.shortcut} onChange={(e) => set({ ...p, shortcut: e.target.value })}>
+            <option value="">关闭</option>
+            {['Ctrl+Alt+Space', 'Ctrl+Shift+Space', 'Ctrl+Alt+Y'].map((v) => (
+              <option key={v}>{v}</option>
             ))}
           </select>
         </label>
       </div>
-      <label>
-        快捷输入热键
-        <select value={p.shortcut} onChange={(e) => set({ ...p, shortcut: e.target.value })}>
-          <option value="">关闭</option>
-          {['Ctrl+Alt+Space', 'Ctrl+Shift+Space', 'Ctrl+Alt+Y'].map((v) => (
-            <option key={v}>{v}</option>
-          ))}
-        </select>
-      </label>
+      <div className="row">
+        <h3>悬浮窗</h3>
+        <div className="grow" />
+        <button
+          className="link"
+          onClick={() =>
+            set({
+              ...p,
+              scale: defaults.scale,
+              chatWidth: defaults.chatWidth,
+              chatHeight: defaults.chatHeight,
+            })
+          }
+        >
+          恢复默认尺寸
+        </button>
+      </div>
+      {sizeKeys.map((k) => {
+        const { label, min, max, step, unit } = sizes[k]
+        return (
+          <label key={k} className="size-control">
+            {label}
+            <input
+              type="range"
+              aria-label={label}
+              min={min}
+              max={max}
+              step={step}
+              value={p[k]}
+              onChange={(e) => set({ ...p, [k]: Number(e.target.value) })}
+            />
+            <output>
+              {p[k]}
+              {unit}
+            </output>
+          </label>
+        )
+      })}
       <label className="toggle">
-        桌面授权会话工作时隐藏悬浮助手
+        桌面授权会话工作时自动避让
         <input
           type="checkbox"
           role="switch"
@@ -132,6 +173,7 @@ export function PreferencesDialog({
           onChange={(e) => set({ ...p, avoid: e.target.checked })}
         />
       </label>
+      <small>避让时可用热键唤回。等待确认或回答时会恢复显示。</small>
       <h3>语音输入</h3>
       <div className="settings-pair">
         <label>

@@ -62,6 +62,9 @@ pub fn window_event(window: &Window, event: &WindowEvent) {
     match (window.label(), event) {
         // Let the main window handle its unsaved-changes prompt before exiting.
         ("main", WindowEvent::Destroyed) => window.app_handle().exit(0),
+        (LABEL, WindowEvent::ScaleFactorChanged { .. }) => {
+            let _ = window.emit_to(LABEL, "companion-dpi", ());
+        }
         (LABEL, WindowEvent::CloseRequested { api, .. }) => {
             api.prevent_close();
             let _ = window.emit_to("main", "companion-action", "hide");

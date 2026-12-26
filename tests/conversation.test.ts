@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { setImmediate as tick } from 'node:timers/promises'
 import { Conversation, memory } from '../src/conversation.ts'
+import { chatSnapshot, handleChat, type ChatCommand } from '../src/companionChat.ts'
 import { History } from '../src/history.ts'
 import type { Frame, Session } from '../src/api.ts'
 
@@ -220,4 +221,132 @@ test('retains the draft on manual compaction and ignores unrelated sessions', ()
   view.setDraft('待发')
   assert.equal(view.submit('待发', view.target), false)
   assert.equal(view.mem.draft, '待发')
+})
+
+function companion() {
+  const context = desk()
+  const { view } = context
+  const editor = { owner: 'first', serial: 0 }
+  const voice = { stage: 'idle' as const, toggle() {}, cancel() {} }
+  const sessions: Session[] = [view.session]
+  const dispatch = (command: ChatCommand, target = view.target, owner = editor.owner) =>
+    handleChat(view, editor, sessions, { owner, target, command }, voice, () => {})
+  const snapshot = () => chatSnapshot(view, editor, sessions, ['desk'], voice.stage)
+  return { ...context, dispatch, snapshot, sessions }
+}
+
+test('typing only updates the draft cache, and stale events cannot overwrite or submit a draft', async () => {
+  const { view, dispatch, snapshot, sent, push } = companion()
+  const version = view.snapshot()
+  const target = view.target
+  dispatch({ kind: 'draft', serial: 2, text: '中文输入' })
+  dispatch({ kind: 'draft', serial: 1, text: '中' })
+  dispatch({ kind: 'send', serial: 3, text: 'other session' }, target, 'previous')
+  assert.equal(view.snapshot(), version)
+  assert.equal(snapshot().draft, '中文输入')
+  assert.equal(snapshot().serial, 2)
+  push('run_started')
+  dispatch({ kind: 'send', serial: 3, text: '中文输入' }, target)
+  assert.equal(snapshot().draft, '中文输入')
+  assert.match(view.error, /草稿已保留/)
+  dispatch({ kind: 'send', serial: 4, text: '确认追加' })
+  dispatch({ kind: 'send', serial: 4, text: 'duplicate' })
+  await tick()
+  assert.equal(snapshot().draft, '')
+  assert.deepEqual(
+    sent.filter((m) => m.op === 'input').map((m) => [m.text, m.run]),
+    [['确认追加', 'task']],
+  )
+})
+
+test('companion receives only chat data and can answer a live question once', () => {
+  const { view, dispatch, snapshot, sent, push } = companion()
+  const old = view.target
+  push('run_started')
+  view.session.spec = { workerConfig: 'private-worker', launchConfig: 'private-launch', model: 'echo' }
+  view.receive({
+    type: 'questions',
+    session: 'desk',
+    questions: [
+      { question_id: 'q', question: '选择', options: ['甲', '乙'], asked_at: 1, deadline_at: 2 },
+    ],
+  })
+  const data = snapshot()
+  assert.equal(data.model, 'echo')
+  assert.doesNotMatch(JSON.stringify(data), /private-worker|private-launch|worker_capabilities/)
+  dispatch({ kind: 'answer', id: 'q', value: '迟到' }, old)
+  dispatch({ kind: 'answer', id: 'missing', value: '不存在' })
+  dispatch({ kind: 'answer', id: 'q', value: 1 })
+  dispatch({ kind: 'answer', id: 'q', value: 0 })
+  assert.deepEqual(
+    sent.filter((m) => m.op === 'answer'),
+    [{ op: 'answer', session: 'desk', question: 'q', index: 1 }],
+  )
+  assert.deepEqual(snapshot().busy, ['q'])
+})
+
+test('child decisions must match the live parent, child, worker, run and untruncated prompt', () => {
+  const { dispatch, snapshot, sent, sessions } = companion()
+  const prompt = {
+    confirmation_id: 'p',
+    session_id: 'child',
+    worker_id: 'worker',
+    run_id: 'run',
+    state: 'awaiting-decision',
+    verified: true,
+    identity_state: 'live',
+    call: { name: 'read' },
+    arguments_truncated: true,
+    received_at: '',
+    deadline_at: null,
+    settled_at: null,
+    decision: null,
+    reason: null,
+  }
+  const child: Session = {
+    kind: 'headless',
+    session_id: 'child',
+    connected: true,
+    identity: { worker_id: 'worker', state: 'live' },
+    confirmations: [prompt],
+    spec: {},
+    subagent: {
+      parent: 'other',
+      lifecycle: 'ready',
+      policy: 'ask',
+      health: 'healthy',
+      reason: '',
+      observed_at: null,
+      active: true,
+    },
+  }
+  sessions.push(child)
+  const decide = {
+    kind: 'decide',
+    session: 'child',
+    id: 'p',
+    worker: 'worker',
+    run: 'run',
+    allow: true,
+  } as const
+  dispatch({ ...decide, allow: false })
+  assert.equal(snapshot().children.length, 0)
+  child.subagent!.parent = 'desk'
+  assert.equal(snapshot().children.length, 1)
+  dispatch(decide)
+  prompt.arguments_truncated = false
+  dispatch({ ...decide, worker: 'stale' })
+  dispatch({ ...decide, run: 'stale' })
+  dispatch({ ...decide, session: 'desk' })
+  prompt.verified = false
+  dispatch(decide)
+  assert.equal(sent.length, 1)
+  prompt.verified = true
+  dispatch(decide)
+  dispatch(decide)
+  assert.equal(sent.length, 2)
+  assert.equal(sent[1].op, 'confirm')
+  assert.equal(sent[1].session, 'child')
+  assert.equal(sent[1].parent, 'desk')
+  assert.equal(sent[1].allow, true)
 })

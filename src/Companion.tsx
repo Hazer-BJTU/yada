@@ -45,7 +45,7 @@ function readPreference(): Preference {
   }
 }
 
-const Appearance = createContext({ ...initial, open: () => {}, hide: () => {} })
+const Appearance = createContext({ ...initial, open: () => {}, setFloating: (_visible: boolean) => {} })
 export const useAppearance = () => useContext(Appearance)
 
 export function PoseArtwork({ portrait, style, pose }: { portrait: Portrait; style: Style; pose: Pose }) {
@@ -130,9 +130,9 @@ export function AppearanceProvider({ children }: { children: ReactNode }) {
           setPreview('idle')
           setDraft(current)
         },
-        hide: () => {
-          save({ ...current, floating: false })
-          setDraft((old) => old && { ...old, floating: false })
+        setFloating: (floating) => {
+          save({ ...current, floating })
+          setDraft((old) => old && { ...old, floating })
         },
       }}
     >

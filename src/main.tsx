@@ -5,7 +5,7 @@ import { useConversation } from './useConversation'
 import { useVoice } from './voice'
 import { applyTheme, loadPreferences, PreferencesDialog } from './Preferences'
 import { createRoot } from 'react-dom/client'
-import { getCurrentWindow, LogicalSize } from '@tauri-apps/api/window'
+import { getCurrentWindow } from '@tauri-apps/api/window'
 import {
   AlertCircle,
   ArrowRight,
@@ -13,9 +13,7 @@ import {
   CirclePlus,
   Cpu,
   LogOut,
-  Maximize2,
   MessageSquare,
-  Minimize2,
   Monitor,
   Pin,
   Plug,
@@ -32,14 +30,14 @@ import type { Frame, Meta, Catalog, Session, RuntimeInfo } from './api'
 import { identifier } from './config.ts'
 import type { Kind } from './config.ts'
 import { ConfigEditor, Field, discardEdits } from './ConfigEditor'
-import { Chat, StartPage } from './Chat'
+import { SessionManager, StartPage } from './SessionManager'
 import { AppearanceButton, AppearanceProvider, Companion } from './Companion'
 import { Floating, useDesktopAssistant } from './Floating'
 import './style.css'
 import './desktop.css'
 
 const win = getCurrentWindow()
-type Page = Kind | 'chat'
+type Page = Kind | 'sessions'
 const blank: Catalog = { worker: [], launch: [] }
 
 function App() {
@@ -52,14 +50,13 @@ function App() {
   const [token, setToken] = useState('')
   const [catalog, setCatalog] = useState<Catalog>(blank)
   const [sessions, setSessions] = useState<Session[]>([])
-  const [page, setPage] = useState<Page>('chat')
+  const [page, setPage] = useState<Page>('sessions')
   const [active, setActive] = useState('')
   const [modal, setModal] = useState<'create' | 'permissions' | 'rebind'>()
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [modalError, setModalError] = useState('')
   const [pinned, setPinned] = useState(false)
-  const [compact, setCompact] = useState(false)
   const [selection, setSelection] = useState({ worker: '', launch: '' })
   const [name, setName] = useState('')
   const [access, setAccess] = useState({ observe: false, mouse: false, keyboard: false, revision: '' })
@@ -71,10 +68,24 @@ function App() {
   )
   const current = list.find((s) => s.session_id === active)
   const view = useConversation(meta, current)
-  const voice = useVoice(view, preferences.speech, () => settings(true), setError)
-  const { quick, releaseQuick } = useDesktopAssistant(view, preferences, voice, setError, () => {
-    if (active && !dirty.current) setPage('chat')
-  })
+  const voice = useVoice(
+    view,
+    preferences.speech,
+    () => settings(true),
+    (error) => (view ? view.report(error) : setError(error)),
+  )
+  const { showChat, closeChat } = useDesktopAssistant(
+    view,
+    sessions,
+    modal || busy ? [] : list.map((s) => s.session_id),
+    preferences,
+    voice,
+    setError,
+    () => {
+      if (!dirty.current && active) setPage('sessions')
+    },
+    setActive,
+  )
   useEffect(() => {
     runtimeInfo()
       .then(setRuntime)
@@ -148,13 +159,14 @@ function App() {
     return true
   }
   function reset(message = '') {
+    closeChat()
     generation.current++
     load.current++
     void disconnect().catch(() => {})
     setMeta(undefined)
     setSessions([])
     setCatalog(blank)
-    setPage('chat')
+    setPage('sessions')
     setActive('')
     setSelection({ worker: '', launch: '' })
     setError(message)
@@ -221,8 +233,13 @@ function App() {
         (s) =>
           s.connected && s.kind !== 'headless' && configs.launch.includes(s.spec?.launchConfig ?? ''),
       )
-      setActive(first?.session_id ?? '')
-      if (!first) setPage('worker')
+      const selected =
+        first ??
+        state.sessions.find(
+          (s) => s.kind !== 'headless' && configs.launch.includes(s.spec?.launchConfig ?? ''),
+        )
+      setActive(selected?.session_id ?? '')
+      setPage(selected ? 'sessions' : 'worker')
     } catch (e) {
       if (seq === generation.current) reset(describe(e))
     } finally {
@@ -232,7 +249,7 @@ function App() {
   const navigate = async (next: Page, id?: string) => {
     if (!(await leave())) return
     setPage(next)
-    if (next === 'chat') setActive(id ?? '')
+    if (next === 'sessions') setActive(id ?? '')
   }
   function openNew(kind?: Kind, id?: string) {
     if (dirty.current) {
@@ -274,9 +291,11 @@ function App() {
         return
       }
       await call('create', { session: name, ...selection })
+      await refresh()
       setModal(undefined)
       setActive(name)
-      setPage('chat')
+      showChat()
+      setPage('sessions')
       setError('')
       try {
         await call('start', { session: name })
@@ -313,16 +332,6 @@ function App() {
       setModalError(describe(e))
     } finally {
       setBusy(false)
-    }
-  }
-  async function resize() {
-    try {
-      if (!compact && page !== 'chat' && !(await leave())) return
-      if (!compact) setPage('chat')
-      await win.setSize(compact ? new LogicalSize(960, 730) : new LogicalSize(430, 590))
-      setCompact(!compact)
-    } catch (e) {
-      setError(describe(e))
     }
   }
   if (!meta)
@@ -400,7 +409,7 @@ function App() {
     page === 'worker' ? '模型与工具' : page === 'launch' ? '本地启动' : current?.session_id || '会话'
   const policy = catalog.computerUse
   return (
-    <main className={'app' + (compact ? ' compact' : '')}>
+    <main className="app">
       <aside>
         <button title="新建会话" className="primary new" onClick={() => openNew()}>
           <CirclePlus />
@@ -436,8 +445,8 @@ function App() {
               key={s.session_id}
               title={s.session_id}
               aria-label={s.session_id}
-              className={page === 'chat' && s.session_id === active ? 'nav active' : 'nav'}
-              onClick={() => navigate('chat', s.session_id)}
+              className={page === 'sessions' && s.session_id === active ? 'nav active' : 'nav'}
+              onClick={() => navigate('sessions', s.session_id)}
             >
               <MessageSquare />
               <span className="ellipsis">{s.session_id}</span>
@@ -497,9 +506,6 @@ function App() {
           >
             <Pin />
           </button>
-          <button className="icon" title={compact ? '展开窗口' : '悬浮对话'} onClick={resize}>
-            {compact ? <Maximize2 /> : <Minimize2 />}
-          </button>
         </header>
         {error && (
           <div className="notice error" role="alert">
@@ -511,17 +517,14 @@ function App() {
             </button>
           </div>
         )}
-        {page === 'chat' ? (
+        {page === 'sessions' ? (
           current && view ? (
-            <Chat
+            <SessionManager
               key={active}
               view={view}
-              sessions={sessions}
-              voice={voice}
-              quick={quick}
-              releaseQuick={releaseQuick}
+              openChat={showChat}
               rebind={rebind}
-              removed={() => setActive('')}
+              removed={() => setActive((id) => (id === active ? '' : id))}
               refresh={refresh}
               permissions={permissions}
             />

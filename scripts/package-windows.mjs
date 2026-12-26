@@ -1,7 +1,6 @@
 import {
   copyFileSync,
   cpSync,
-  existsSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -27,6 +26,23 @@ const base =
 const installer = JSON.parse(readFileSync(join(root, 'packaging/installer.json'), 'utf8'))
 if (!whale) installer.mainBinaryName = bin
 
+// The Windows resource compiler and NSIS embed each ICO frame separately.
+// Check every resolution so a reused build cannot silently ship a stale tray icon.
+function verifyIcon(path) {
+  const ico = readFileSync(join(root, 'src-tauri/icons/icon.ico'))
+  const binary = readFileSync(path)
+  const count = ico.readUInt16LE(4)
+  if (!count || ico.readUInt16LE(2) !== 1) throw Error('Invalid application icon')
+  for (let i = 0; i < count; i++) {
+    const entry = 6 + i * 16
+    const length = ico.readUInt32LE(entry + 8)
+    const start = ico.readUInt32LE(entry + 12)
+    if (!length || start + length > ico.length || !binary.includes(ico.subarray(start, start + length)))
+      throw Error('Missing ' + (ico[entry] || 256) + 'px application icon in ' + path)
+  }
+  return binary
+}
+
 if (!option('--reuse-build')) {
   run(process.execPath, [
     cli,
@@ -37,7 +53,7 @@ if (!option('--reuse-build')) {
   ])
 }
 const exe = join(dist, bin + '.exe')
-const embedded = readFileSync(exe).toString('latin1')
+const embedded = verifyIcon(exe).toString('latin1')
 const web = join(root, whale ? 'dist' : 'dist-no-whale', 'assets')
 const assets = readdirSync(web)
 if (
@@ -73,6 +89,7 @@ if (!option('--portable-only')) {
     (path) => path.endsWith('_x64-setup.exe') && path.includes(cfg.version),
   )
   if (!file) throw Error('NSIS installer missing')
+  verifyIcon(join(folder, file))
   const setup = join(out, base + '-setup.exe')
   copyFileSync(join(folder, file), setup)
   outputs.push(setup)

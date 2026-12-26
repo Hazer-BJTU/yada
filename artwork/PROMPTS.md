@@ -2,6 +2,19 @@
 
 正式素材由 ChatGPT 内置图像工具生成。每位角色的目录下，`anime.png` 和 `chibi.png` 是原始站姿，`anime-poses.png` 和 `chibi-poses.png` 各包含六种姿态。
 
+### Windows 应用图标 · AI 生成
+
+参考[默认 Q 版站姿](default/chibi.png)重绘[透明头像](../src-tauri/icons/source.png)。在项目根目录运行 `npm run tauri -- icon src-tauri/icons/source.png --output build/icons`，将生成的 `icon.ico` 和 `icon.png` 放入 `src-tauri/icons/`。
+
+<details>
+<summary>图标提示词</summary>
+
+以附件中同一位长黑发、棕眼、白衬衫的成年女性 Q 版助手为唯一参考，为 Windows 应用和系统托盘重绘一张清晰的方形头像图标。身份特征、发型、侧分刘海、眼睛和浅浅的微笑与原图一致。只画一个正面的大头特写，带一点点干净的白衬衫领子。头发顶部完整，两侧长发收成利落的圆弧，底部随衣领收束。头部和头发占图标宽度约 92%，面部居中，最大化面部，让 16 到 32 像素下仍能一眼看出温柔的棕色眼睛和黑发轮廓。日系高完成度 Q 版，清透的暖肤色，带细腻红晕，深炭黑色发块、黑灰色成组高光，轮廓稍粗，五官清楚，适度简化细节，不要细碎的发丝。人物轮廓有一线细窄的浅米白色包边以便在深色任务栏上分辨。画面外沿留 3% 到 5% 透明空白，四边不裁切。真正的透明背景 PNG，正方形，人物内部实色。不要场景、方形底板、光圈、阴影、道具、动物元素、猫耳、发夹、眼镜、标志、文字、字母、水印、手、身体全身、其他角色、图标效果展示或棋盘格。
+
+</details>
+
+### 立绘与姿态图
+
 | 角色 | 动漫立绘 | Q 版 |
 | --- | --- | --- |
 | 默认形象 · AI 生成 | [站姿](default/anime.png) · [六格图](default/anime-poses.png) | [站姿](default/chibi.png) · [六格图](default/chibi-poses.png) |
