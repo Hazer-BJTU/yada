@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { ArrowUp, CircleStop, MessageSquare, Play, Shield, Square } from 'lucide-react'
 import { call, describe } from './api'
 import type { Session, Frame } from './api'
+import { Companion } from './Companion'
 
 export const feed = new EventTarget()
 const parts = (list: unknown) =>
@@ -222,7 +223,7 @@ export function Chat({
       <div className="scroller transcript" ref={viewport}>
         {!lines.length && (
           <div className="welcome">
-            <img src="/companion.svg" alt="" />
+            <Companion />
             <h2>{session.connected ? '有什么可以帮你？' : '会话已停止'}</h2>
             <p>
               {session.connected
@@ -292,7 +293,7 @@ export function Chat({
 export function StartPage({ create, models }: { create: () => void; models: () => void }) {
   return (
     <section className="welcome pane">
-      <img src="/companion.svg" alt="" />
+      <Companion />
       <h2>开始一段本地对话</h2>
       <p>选择已有会话，或先设置模型与工作目录。</p>
       <div className="row">

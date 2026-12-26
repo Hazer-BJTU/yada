@@ -17,7 +17,6 @@ import {
   RefreshCw,
   Settings2,
   Shield,
-  Sparkles,
   X,
 } from 'lucide-react'
 import { call, connect, describe, disconnect } from './api'
@@ -26,21 +25,12 @@ import { identifier } from './config.ts'
 import type { Kind } from './config.ts'
 import { ConfigEditor, Field, discardEdits } from './ConfigEditor'
 import { Chat, feed, StartPage } from './Chat'
+import { AppearanceButton, AppearanceProvider, Companion } from './Companion'
 import './style.css'
 
 const win = getCurrentWindow()
 type Page = Kind | 'chat'
 const blank: Catalog = { worker: [], launch: [] }
-function Brand() {
-  return (
-    <div className="brand">
-      <span>
-        <Sparkles />
-      </span>
-      YADA
-    </div>
-  )
-}
 
 function App() {
   const [meta, setMeta] = useState<Meta>()
@@ -255,17 +245,8 @@ function App() {
     return (
       <main className="connect">
         <div className="intro">
-          <Brand />
-          <div className="illustration">
-            <div className="orbit" />
-            <img src="/companion.svg" alt="" />
-            <i>✦</i>
-            <i>✦</i>
-          </div>
-          <div className="intro-text">
-            <h1>你的桌面搭档</h1>
-            <p>Yet Another Desktop Agent</p>
-          </div>
+          <Companion />
+          <AppearanceButton label />
         </div>
         <form
           className="join"
@@ -274,12 +255,8 @@ function App() {
             void join()
           }}
         >
-          <div className="pill">
-            <span className="dot" />
-            本地连接
-          </div>
-          <h1>连接 Simplex Hub</h1>
-          <p>请先启动本机 Hub，再连接已有配置与会话。</p>
+          <h1>连接本机 Hub</h1>
+          <p>请先启动 Simplex Hub，再连接已有配置与会话。</p>
           <Field label="Hub 地址">
             <span className="port">
               <span>127.0.0.1</span>
@@ -326,7 +303,6 @@ function App() {
   return (
     <main className={'app' + (compact ? ' compact' : '')}>
       <aside>
-        <Brand />
         <button title="新建会话" className="primary new" onClick={() => openNew()}>
           <CirclePlus />
           <span>新建会话</span>
@@ -391,6 +367,7 @@ function App() {
         <header>
           <h1 title={title}>{title}</h1>
           <div className="grow" />
+          <AppearanceButton />
           <button className="icon" title="刷新会话和配置列表" onClick={reload}>
             <RefreshCw />
           </button>
@@ -562,4 +539,8 @@ function App() {
   )
 }
 
-createRoot(document.getElementById('root')!).render(<App />)
+createRoot(document.getElementById('root')!).render(
+  <AppearanceProvider>
+    <App />
+  </AppearanceProvider>,
+)

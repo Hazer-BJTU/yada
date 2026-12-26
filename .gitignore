@@ -1,6 +1,7 @@
 node_modules/
 .archive/
 dist/
+dist-no-whale/
 target/
 src-tauri/gen/
 *.local

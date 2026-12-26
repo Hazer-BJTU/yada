@@ -60,7 +60,7 @@ const pluginHints: Record<string, string> = {
 
 export const discardEdits = () =>
   confirm('放弃尚未保存的更改？', {
-    title: 'YADA',
+    title: '确认更改',
     okLabel: '放弃更改',
     cancelLabel: '继续编辑',
     kind: 'warning',

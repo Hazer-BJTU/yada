@@ -1,0 +1,7 @@
+{
+  "mainBinaryName": "yada-no-whale",
+  "build": {
+    "beforeBuildCommand": "npm run build:web:no-whale",
+    "frontendDist": "../dist-no-whale"
+  }
+}

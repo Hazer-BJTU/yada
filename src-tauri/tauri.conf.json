@@ -13,7 +13,7 @@
     "windows": [
       {
         "label": "main",
-        "title": "YADA",
+        "title": "桌面助手",
         "width": 960,
         "height": 730,
         "minWidth": 390,

@@ -1,0 +1,28 @@
+DeepSeek 鲸鱼娘 · 非官方同人形象
+
+原始角色创作者　上善无形
+https://www.bilibili.com/opus/1231977657712771073
+
+鲸鱼娘女仆二次设计　ZipZipPipe
+https://space.bilibili.com/4168597
+素材来源与使用声明
+https://www.bilibili.com/opus/1231980045693616162
+非商业使用说明
+https://www.bilibili.com/opus/1247156596114456581
+
+视觉参考　ZipZipPipe《大AI和小AI们》约 00:05
+https://www.bilibili.com/video/BV1tE9XBbErS/?t=5
+作者在视频说明中标明使用 AI 生成图片。参考立绘另见其《AI娘化》第 1 张，未独立核实该页的生成工具。
+https://www.pixiv.net/artworks/148186519
+参考图定位与缩略图存档　shuaizenge / ai-girls
+https://github.com/shuaizenge/ai-girls/tree/main/characters/deepseek
+
+本次改绘　2026-12-26 · 为 Hazer-BJTU 的桌面助手项目使用 ChatGPT 内置图像工具生成
+anime.png 依据文字描述重新生成。保留蓝发、鲸鳍、鲸尾和女仆裙的设定，改绘手势、发丝、领扣、裙摆及围裙纹饰。
+chibi.png 以上述新立绘为输入，重新生成 Q 版头身比例与简化的服装细节。两个文件均为 AI 生成的透明静态 PNG。没有收录原视频、原图或截帧。
+
+两张改绘图按 CC BY-NC-SA 4.0 分享。请署名，仅限非商业用途，公开分享改编作品时须以相同方式共享。再发布请保留来源、许可链接和修改说明。
+https://creativecommons.org/licenses/by-nc-sa/4.0/
+https://creativecommons.org/licenses/by-nc-sa/4.0/legalcode.zh-hans
+
+本说明只涉及本组图像。品牌和商标由各自权利人持有，未暗示官方合作或背书。不提供保证。

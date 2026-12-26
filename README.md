@@ -13,6 +13,23 @@ YADA 是一个中文桌面客户端，支持悬浮对话、图形化配置和本
 
 仅支持 Local 托管启动。已绑定会话沿用创建时的快照。YADA 可启停本次连接中创建的会话，其他会话请先在 Hub 启动。工具审批和提问仍在 Hub 面板处理。断开 YADA 不会停止 Hub 或 Worker。
 
+## 助手形象
+
+在连接页点「切换形象」，或在连接后点右上角的图片按钮。两位角色都提供 Q 版和动漫立绘，应用后会在本机记住选择。默认版首次启动显示 Q 版鲸鱼娘。
+
+- [DeepSeek 鲸鱼娘](artwork/deepseek-whale/CREDITS.txt) 由 AI 根据[上善无形的原设](https://www.bilibili.com/opus/1231977657712771073)和 [ZipZipPipe 的二次设计](https://www.bilibili.com/opus/1231980045693616162)改绘。两张图按 [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/deed.zh-hans) 分享，仅限非商业用途。再分发时请保留署名、来源、许可和修改说明，改编后公开分享须采用相同许可。
+- [小熊猫档案员](artwork/red-panda/CREDITS.txt)由 AI 根据独立设定生成。两组图片的[生成提示词](artwork/PROMPTS.md)均已公开。
+
+<details>
+<summary>预览四张透明立绘</summary>
+
+| 画风 | DeepSeek 鲸鱼娘 | 小熊猫档案员 |
+| --- | :---: | :---: |
+| Q 版 | <img src="artwork/deepseek-whale/chibi.png" alt="Q 版鲸鱼娘" height="160"> | <img src="artwork/red-panda/chibi.png" alt="Q 版小熊猫档案员" height="160"> |
+| 动漫立绘 | <img src="artwork/deepseek-whale/anime.png" alt="鲸鱼娘立绘" height="200"> | <img src="artwork/red-panda/anime.png" alt="小熊猫档案员立绘" height="200"> |
+
+</details>
+
 ## 开发
 
 Windows x64 需要 [Tauri 开发环境](https://v2.tauri.app/start/prerequisites/)、稳定版 Rust MSVC 工具链和 Node.js 24。使用系统 WebView2。
@@ -22,6 +39,13 @@ npm ci
 npm run dev
 ```
 
-运行 `npm test` 和 `cargo test --manifest-path src-tauri/Cargo.toml` 检查配置编辑与协议约束。`npm run build` 生成 `src-tauri/target/release/yada.exe`。
+运行 `npm test` 和 `cargo test --manifest-path src-tauri/Cargo.toml` 检查素材、配置编辑与协议约束。
+
+| 命令 | 内置形象 | 输出到 `src-tauri/target/release/` |
+| --- | --- | --- |
+| `npm run build` | 鲸鱼娘、小熊猫 | `yada.exe` |
+| `npm run build:no-whale` | 仅小熊猫 | `yada-no-whale.exe` |
+
+两种构建共用 Cargo 输出目录。如需同时保留两个文件，请先构建仅含小熊猫的版本，再构建默认版。排除鲸鱼娘只改变内置素材，其他许可条件不变。
 
 客户端使用 [Hub Panel v1](https://github.com/Hazer-BJTU/simplex-cpp/blob/main/docs/hub/hub-protocol.md)，连接时检查协议与功能声明。更新上游后，建议用测试会话验证启动、消息收发和历史恢复。
