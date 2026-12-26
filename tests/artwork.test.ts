@@ -16,7 +16,7 @@ for (const mode of ['production', 'no-whale']) {
       .join('\n')
 
     const roles = mode === 'production' ? ['default', 'deepseek-whale'] : ['default']
-    const files = ['anime', 'chibi', 'anime-poses', 'chibi-poses', 'working']
+    const files = ['anime', 'chibi', 'anime-poses', 'chibi-poses']
     assert.equal(images.length, roles.length * files.length)
     for (const role of roles) {
       for (const style of files) {

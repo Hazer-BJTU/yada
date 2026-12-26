@@ -17,7 +17,7 @@ import {
 } from './activity'
 import type { IdlePose, Status } from './activity'
 import { PoseArtwork, useAppearance } from './Companion'
-import type { Style } from './Companion'
+import type { Style } from '../artwork/frame'
 
 const win = getCurrentWindow()
 type Action = 'ready' | 'hide' | 'open'
@@ -142,11 +142,9 @@ function FloatingPortrait({ id, style, status, shuffle }: View) {
     }
   }, [])
   useEffect(() => {
-    for (const src of [portrait.poses[style].src, portrait.working.src]) {
-      const sheet = new Image()
-      sheet.src = src
-      void sheet.decode().catch(() => {})
-    }
+    const sheet = new Image()
+    sheet.src = portrait.poses[style]
+    void sheet.decode().catch(() => {})
   }, [portrait, style])
   useEffect(() => {
     if (status !== 'idle' || !shuffle) return

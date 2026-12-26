@@ -2,11 +2,12 @@ import { createContext, useContext, useLayoutEffect, useRef, useState } from 're
 import type { ReactNode } from 'react'
 import { Check, Image, X } from 'lucide-react'
 import { portraits } from '@artwork'
+import { frameFor } from '../artwork/frame'
+import type { Style } from '../artwork/frame'
 import { poseLabels } from './activity'
 import type { Pose } from './activity'
 
 type Portrait = (typeof portraits)[number]
-export type Style = 'chibi' | 'anime'
 type Preference = { portrait: Portrait; style: Style; floating: boolean; shuffle: boolean }
 const styleLabels = { chibi: 'Q 版', anime: '动漫立绘' } as const
 const key = 'companion.appearance.v1'
@@ -29,31 +30,15 @@ function readPreference(): Preference {
 const Appearance = createContext({ ...initial, open: () => {}, hide: () => {} })
 export const useAppearance = () => useContext(Appearance)
 
-// Cell 3 on the original sheets is retired. Both working poses share a separate image.
-const cells = { smile: 0, hair: 1, thinking: 2, waiting: 4, done: 5 }
-
-function poseFrame(portrait: Portrait, style: Style, pose: Pose) {
-  if (pose === 'idle') return null
-  if (pose === 'working') {
-    const { src, sourceHeight } = portrait.working
-    return { src, sourceHeight, ...portrait.working[style] }
-  }
-  const sheet = portrait.poses[style]
-  const cell = cells[pose]
-  return { ...sheet, left: sheet.left[cell % 3], top: sheet.top[Math.floor(cell / 3)] }
-}
-
 export function PoseArtwork({ portrait, style, pose }: { portrait: Portrait; style: Style; pose: Pose }) {
-  const frame = poseFrame(portrait, style, pose)
-  const src = frame?.src ?? portrait[style]
-  const crop = frame
-    ? {
-        left: (-100 * frame.left) / frame.width + '%',
-        top: (-100 * frame.top) / frame.height + '%',
-        height: (100 * frame.sourceHeight) / frame.height + '%',
-      }
-    : undefined
-  const aspectRatio = frame ? frame.width / frame.height : style === 'chibi' ? 1 : 2 / 3
+  const frame = frameFor(portrait.layout[style], pose)
+  const src = pose === 'idle' ? portrait[style] : portrait.poses[style]
+  const crop = {
+    left: (-100 * frame.left) / frame.width + '%',
+    top: (-100 * frame.top) / frame.height + '%',
+    height: (100 * frame.sourceHeight) / frame.height + '%',
+  }
+  const aspectRatio = frame.width / frame.height
   return (
     <span className="pose" data-pose={pose}>
       <span className="pose-cutout" style={{ aspectRatio }}>

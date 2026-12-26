@@ -25,14 +25,14 @@ YADA 是一个中文桌面客户端，支持悬浮对话、图形化配置和本
 - [DeepSeek 鲸鱼娘](artwork/deepseek-whale/CREDITS.txt) 由 AI 根据[上善无形的原设](https://www.bilibili.com/opus/1231977657712771073)和 [ZipZipPipe 的二次设计](https://www.bilibili.com/opus/1231980045693616162)改绘。这组立绘与姿态图按 [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/deed.zh-hans) 分享，仅限非商业用途。再分发时请保留署名、来源、许可和修改说明，改编后公开分享须采用相同许可。
 
 <details>
-<summary>预览四张透明立绘</summary>
+<summary>立绘预览与六格姿态图</summary>
 
 | 画风 | 默认形象 | DeepSeek 鲸鱼娘 |
 | --- | :---: | :---: |
-| Q 版 | <img src="artwork/default/chibi.png" alt="默认形象 Q 版" height="160"> | <img src="artwork/deepseek-whale/chibi.png" alt="Q 版鲸鱼娘" height="160"> |
-| 动漫立绘 | <img src="artwork/default/anime.png" alt="默认形象立绘" height="200"> | <img src="artwork/deepseek-whale/anime.png" alt="鲸鱼娘立绘" height="200"> |
+| Q 版 | <img src="artwork/default/chibi.png" alt="默认形象 Q 版" height="160"><br>[六种姿态](artwork/default/chibi-poses.png) | <img src="artwork/deepseek-whale/chibi.png" alt="Q 版鲸鱼娘" height="160"><br>[六种姿态](artwork/deepseek-whale/chibi-poses.png) |
+| 动漫立绘 | <img src="artwork/default/anime.png" alt="默认形象立绘" height="200"><br>[六种姿态](artwork/default/anime-poses.png) | <img src="artwork/deepseek-whale/anime.png" alt="鲸鱼娘立绘" height="200"><br>[六种姿态](artwork/deepseek-whale/anime-poses.png) |
 
-[查看生成提示词](artwork/PROMPTS.md)
+[素材目录与生成提示词](artwork/PROMPTS.md)
 
 </details>
 
