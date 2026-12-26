@@ -1,0 +1,14 @@
+{
+  "name": "yada-windows-runtime",
+  "private": true,
+  "version": "1.5.3",
+  "os": ["win32"],
+  "cpu": ["x64"],
+  "dependencies": {
+    "@hazer-bjtu/simplex-hub": "1.5.3",
+    "koffi": "3.2.1",
+    "node-win-x64": "24.20.0",
+    "pngjs": "7.0.0",
+    "robotjs": "0.9.1"
+  }
+}

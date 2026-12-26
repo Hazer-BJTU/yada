@@ -1,0 +1,223 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import { setImmediate as tick } from 'node:timers/promises'
+import { Conversation, memory } from '../src/conversation.ts'
+import { History } from '../src/history.ts'
+import type { Frame, Session } from '../src/api.ts'
+
+function desk(hub = ['steer'], worker = ['steer']) {
+  const sent: Array<{ op: string; [key: string]: unknown }> = []
+  const session: Session = {
+    session_id: 'desk',
+    identity: { state: 'live', worker_id: 'w1' },
+    spec: {},
+    connected: true,
+    worker_capabilities: worker,
+  }
+  const view = new Conversation(
+    session,
+    { capabilities: hub, version: '1.6.0', transcript_epoch: 'epoch' },
+    memory(),
+    async (op, f) => {
+      sent.push({ op, ...f })
+    },
+  )
+  view.attach()
+  const subscribed: Frame = { type: 'subscribed', session, transcript_epoch: 'epoch', latest: 0 }
+  view.receive(subscribed)
+  let sequence = 0
+  const push = (event: string, data: unknown = {}, run = 'task', worker = 'w1', request = 'primary') => {
+    const frame: Frame = {
+      type: 'event',
+      session: 'desk',
+      envelope: {
+        worker_id: worker,
+        run_id: run,
+        session_id: 'desk',
+        request_id: request,
+        event,
+        data,
+        hub_sequence: ++sequence,
+      },
+    }
+    view.receive(frame)
+    return frame
+  }
+  return { view, sent, push, subscribed }
+}
+
+test('both ends must advertise steer, no fallback to a new turn', async () => {
+  for (const [hub, worker] of [
+    [[], ['steer']],
+    [['steer'], []],
+  ]) {
+    const { view, push, sent } = desk(hub, worker)
+    push('run_started')
+    view.setDraft('保留')
+    assert.equal(view.submit(view.mem.draft, view.target), false)
+    await tick()
+    assert.equal(view.mem.draft, '保留')
+    assert.deepEqual(
+      sent.map((c) => c.op),
+      ['watch'],
+    )
+  }
+})
+
+test('one admission in flight, independent Worker acknowledgments and batched order', async () => {
+  const { view, push, sent } = desk(['steer', 'unrelated-new-capability'])
+  const start = view.target
+  assert.ok(view.submit('第一条', start))
+  assert.equal(view.submit('duplicate', start), false)
+  await tick()
+  const root = String(sent.at(-1)?.request)
+  push('input_admitted', {}, 'task', 'w1', root)
+  push('run_started', {}, 'task', 'w1', root)
+  assert.equal(view.action, 'steer')
+  assert.ok(view.submit('甲', view.target))
+  assert.ok(view.submit('乙', view.target))
+  await tick()
+  assert.deepEqual(
+    sent.slice(-2).map((x) => x.text),
+    ['甲', '乙'],
+  )
+  const ids = sent.slice(-2).map((x) => String(x.request))
+  view.setDraft('下一条')
+  view.receive({
+    type: 'accepted',
+    session: 'desk',
+    action: 'signal',
+    operation: 'steer',
+    request_id: ids[0],
+  })
+  assert.equal(view.pending, 0)
+  push('steer', { status: 'committed', request_ids: ids }, 'task', 'old')
+  assert.equal(view.unsettled.length, 2)
+  for (const id of ids) push('steer', { status: 'pending', request_ids: [id] })
+  assert.equal(view.pending, 2)
+  push('compact_finished')
+  const commit = push('steer', { status: 'committed', request_ids: ids })
+  view.receive(commit)
+  push('steer', { status: 'committed', request_ids: ids })
+  assert.equal(view.pending, 0)
+  assert.deepEqual(
+    view.mem.lines.map((m) => m.text),
+    ['第一条', '甲\n\n乙'],
+  )
+  assert.equal(view.mem.draft, '下一条')
+  const stale = view.target
+  push('run_finished', { status: 'completed' })
+  assert.equal(view.submit('下一条', stale), false)
+  assert.equal(view.mem.draft, '下一条')
+})
+
+test('cancelling, rejection and disconnect keep unsent content without replay', async () => {
+  const { view, push, sent } = desk()
+  push('run_started')
+  view.submit('未完成', view.target)
+  await tick()
+  const request = String(sent.at(-1)?.request)
+  push('steer', { request_ids: [request], status: 'pending' })
+  view.cancel()
+  assert.equal(view.action, 'blocked')
+  push('steer', { request_ids: [request], status: 'cancelled' })
+  push('run_finished', { status: 'cancelled' })
+  assert.equal(view.unsettled[0].status, 'cancelled')
+  push('run_started', {}, 'another')
+  view.submit('未获确认', view.target)
+  await tick()
+  view.receive({ type: 'disconnected' })
+  assert.equal(view.unsettled[1].status, 'unknown')
+  assert.equal(view.action, 'blocked')
+  assert.equal(sent.filter((x) => x.op === 'input').length, 2)
+})
+
+test('stale transcript pages, stale epochs and gaps do not change the active run', () => {
+  const { view, push, sent, subscribed } = desk()
+  push('run_started')
+  view.receive({
+    type: 'event',
+    session: 'desk',
+    envelope: {
+      event: 'run_finished',
+      data: {},
+      worker_id: 'w1',
+      request_id: 'primary',
+      run_id: 'task',
+      session_id: 'desk',
+      hub_sequence: 4,
+    },
+  })
+  assert.equal(view.ready, false)
+  assert.equal(sent.at(-1)?.since, 1)
+  view.receive({ ...subscribed, request_id: 'old', latest: 999 })
+  assert.equal(view.ready, false)
+  view.receive({ ...subscribed, transcript_epoch: 'other' })
+  assert.equal(view.ready, false)
+  assert.match(view.error, /重启/)
+})
+
+test('history joins UTF-8 byte cursor fragments and step continuations exactly once', () => {
+  const history = new History()
+  const part = (raw: string) => ({ raw, type: 'text', modality: 'text' })
+  const turn = (text: string, step?: number) => ({
+    index: 0,
+    user: [part(text)],
+    steps: step === undefined ? [] : [{ index: step, content: [part('答' + step)], tool_calls: 0 }],
+    omitted_steps: 0,
+  })
+  const page = {
+    request_id: 'p',
+    revision: 42,
+    total: 1,
+    start: 0,
+    step: 0,
+    next: 0,
+    next_step: 0,
+    user_cursor: { part: 0, offset: 0 },
+  }
+  const cut = { part: 0, offset: 3 }
+  assert.equal(history.consume({ ...page, next_user_cursor: cut, turns: [turn('长')] }), 'more')
+  assert.deepEqual(history.next.cursor, cut)
+  assert.equal(history.consume({ ...page, user_cursor: cut, revision: 43, turns: [] }), 'restart')
+  assert.equal(
+    history.consume({
+      ...page,
+      user_cursor: cut,
+      next_step: 1,
+      next_user_cursor: { part: 1, offset: 0 },
+      turns: [turn('中文', 0)],
+    }),
+    'more',
+  )
+  assert.equal(
+    history.consume({
+      ...page,
+      user_cursor: { part: 1, offset: 0 },
+      step: 1,
+      next: 1,
+      turns: [turn('', 1)],
+    }),
+    'done',
+  )
+  assert.deepEqual(
+    history.lines.map((l) => l.text),
+    ['长中文', '答0', '答1'],
+  )
+})
+
+test('retains the draft on manual compaction and ignores unrelated sessions', () => {
+  const { view, push } = desk()
+  push('input_admitted', { operation: 'compact' })
+  push('run_started')
+  assert.equal(view.action, 'blocked')
+  view.receive({
+    type: 'questions',
+    session: 'other',
+    questions: [{ question_id: 'x', question: 'x', options: [], asked_at: 0, deadline_at: 0 }],
+  })
+  assert.equal(view.questions.length, 0)
+  view.setDraft('待发')
+  assert.equal(view.submit('待发', view.target), false)
+  assert.equal(view.mem.draft, '待发')
+})

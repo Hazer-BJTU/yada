@@ -26,6 +26,8 @@ struct Connection {
     base: String,
     tx: mpsc::Sender<Value>,
     paged: bool,
+    steer: bool,
+    proof_file: std::path::PathBuf,
     // A library name alone cannot prove the target of an old session snapshot.
     created: Mutex<HashMap<String, (String, String)>>,
 }
@@ -73,6 +75,72 @@ fn check_protocol(meta: &Value) -> Result<(), String> {
     Ok(())
 }
 
+fn main_only(window: &tauri::WebviewWindow) -> Result<(), String> {
+    if window.label() == "main" {
+        Ok(())
+    } else {
+        Err("请在主窗口执行操作".into())
+    }
+}
+
+fn supports(value: &Value, capability: &str) -> bool {
+    value
+        .as_array()
+        .is_some_and(|xs| xs.iter().any(|v| v == capability))
+}
+
+fn check_target(s: &Value, worker: &str, run: Option<&str>) -> Result<(), String> {
+    if worker.is_empty()
+        || s["connected"] != true
+        || s["identity"]["worker_id"] != worker
+        || s["identity"]["state"] != "live"
+    {
+        return Err("Worker 已断开或被替换。请核对会话后重试".into());
+    }
+    if let Some(id) = run
+        && (id.is_empty() || s["last_run_id"] != id)
+    {
+        return Err("当前任务已变化，未提交。请核对会话".into());
+    }
+    Ok(())
+}
+
+// Hub acceptance only confirms forwarding. The Worker settles the request in a separate event.
+fn submission(
+    s: &Value,
+    worker: &str,
+    session: &str,
+    run: Option<&str>,
+    request: &str,
+    text: &str,
+    steer: bool,
+) -> Reply {
+    check_target(s, worker, run)?;
+    if text.trim().is_empty() || text.len() > 250 * 1024 {
+        return Err("消息不能为空，且不能超过 250 KiB".into());
+    }
+    let mut msg = json!({"v":1,"type":"input","session":session,"request_id":name(request)?,
+        "content":[{"type":"text","modality":"text","raw":text}]});
+    if let Some(run) = run {
+        if !steer || !supports(&s["worker_capabilities"], "steer") {
+            return Err("当前 Hub 或 Worker 不支持运行中追加".into());
+        }
+        msg["type"] = json!("signal");
+        msg["operation"] = json!("steer");
+        msg["run_id"] = json!(run);
+    }
+    if serde_json::to_vec(&msg).map_err(|e| e.to_string())?.len() > 256 * 1024 {
+        return Err("本条消息超出协议上限，请分段发送".into());
+    }
+    Ok(msg)
+}
+
+#[derive(serde::Serialize, Deserialize)]
+pub struct Cursor {
+    part: u32,
+    offset: u32,
+}
+
 async fn request(
     client: &Client,
     base: &str,
@@ -113,11 +181,21 @@ async fn request(
 
 #[tauri::command]
 pub async fn connect(
+    window: tauri::WebviewWindow,
+    runtime: State<'_, crate::runtime::Managed>,
+    bundled: Option<bool>,
     port: u16,
     token: String,
     events: Channel<Value>,
     hub: State<'_, Hub>,
 ) -> Reply {
+    use tauri::Manager;
+    main_only(&window)?;
+    let (port, token) = if bundled == Some(true) {
+        runtime.start(&window).await?
+    } else {
+        (port, token)
+    };
     if port == 0 {
         return Err("端口必须大于 0".into());
     }
@@ -169,13 +247,33 @@ pub async fn connect(
         .ok_or("缺少 Hub 功能列表")?;
     features.retain(|feature| live.contains(feature));
     let paged = features.iter().any(|v| v == "transcript-pages");
+    let steer = features.iter().any(|v| v == "steer");
+    let data_dir = window
+        .app_handle()
+        .path()
+        .app_local_data_dir()
+        .map_err(|e| e.to_string())?;
+    std::fs::create_dir_all(&data_dir).map_err(|e| e.to_string())?;
+    let proof_file = data_dir.join(if bundled == Some(true) {
+        "local-managed.json".to_string()
+    } else {
+        format!("local-{port}.json")
+    });
+    let proofs = std::fs::read(&proof_file)
+        .ok()
+        .and_then(|b| serde_json::from_slice(&b).ok())
+        .unwrap_or_default();
+    meta["listen_port"] = json!(port);
+    meta["bundled"] = json!(bundled == Some(true));
     let (tx, mut rx) = mpsc::channel::<Value>(32);
     let connection = Arc::new(Connection {
         client,
         base,
         tx,
         paged,
-        created: Mutex::default(),
+        steer,
+        proof_file,
+        created: Mutex::new(proofs),
     });
     *hub.0.lock().await = Some(connection);
     tauri::async_runtime::spawn(async move {
@@ -204,7 +302,8 @@ pub async fn connect(
 }
 
 #[tauri::command]
-pub async fn disconnect(hub: State<'_, Hub>) -> Result<(), String> {
+pub async fn disconnect(window: tauri::WebviewWindow, hub: State<'_, Hub>) -> Result<(), String> {
+    main_only(&window)?;
     hub.0.lock().await.take();
     Ok(())
 }
@@ -261,22 +360,61 @@ pub enum Action {
         mouse: bool,
         keyboard: bool,
     },
+    Rebind {
+        session: String,
+        launch: String,
+        worker: String,
+    },
+    Remove {
+        session: String,
+        created: String,
+    },
+    Inspect {
+        session: String,
+    },
+    Logs {
+        session: String,
+    },
+    DesktopCheck {
+        session: String,
+    },
+    Confirm {
+        session: String,
+        parent: Option<String>,
+        worker: String,
+        run: String,
+        prompt: String,
+        request: String,
+        allow: bool,
+    },
+    Answer {
+        session: String,
+        question: String,
+        text: Option<String>,
+        index: Option<usize>,
+    },
     Watch {
         session: String,
+        request: String,
+        since: u64,
     },
     History {
         session: String,
         request: String,
         start: u32,
         step: u32,
+        cursor: Option<Cursor>,
     },
     Input {
         session: String,
+        worker: String,
         request: String,
         text: String,
+        run: Option<String>,
     },
     Cancel {
         session: String,
+        worker: String,
         run: String,
     },
 }
@@ -334,6 +472,7 @@ impl Connection {
     }
     async fn operate(&self, action: Action) -> Reply {
         use Action::*;
+        let rebind = matches!(action, Rebind { .. });
         match action {
             Catalog => {
                 let mut catalog = self.get("configurations").await?;
@@ -386,14 +525,24 @@ impl Connection {
                 session,
                 launch,
                 worker,
+            }
+            | Rebind {
+                session,
+                launch,
+                worker,
             } => {
                 name(&session)?;
                 name(&worker)?;
                 let before = self.read(Kind::Launch, Some(&launch)).await?;
                 let spec = json!({"launchConfig": launch, "workerConfig": worker});
-                let response = self
-                    .post("sessions", json!({"session": session, "spec": spec}))
-                    .await?;
+                let response = if rebind {
+                    self.session(&session).await?;
+                    self.post(&format!("sessions/{session}/configurations"), spec)
+                        .await?
+                } else {
+                    self.post("sessions", json!({"session":session,"spec":spec}))
+                        .await?
+                };
                 let after = self.read(Kind::Launch, Some(&launch)).await?;
                 if before["revision"] != after["revision"] {
                     return Err(
@@ -403,10 +552,11 @@ impl Connection {
                 let created = response["session"]["created_at"]
                     .as_str()
                     .ok_or("没有收到新会话的标识")?;
-                self.created
-                    .lock()
-                    .await
-                    .insert(session, (created.to_owned(), launch));
+                let mut known = self.created.lock().await;
+                known.insert(session, (created.to_owned(), launch));
+                if let Ok(data) = serde_json::to_vec(&*known) {
+                    let _ = std::fs::write(&self.proof_file, data);
+                }
                 Ok(response)
             }
             Start { session } => {
@@ -444,10 +594,13 @@ impl Connection {
                 self.put(&format!("sessions/{session}/computer-use"),
                     json!({"revision":revision,"computerUse":{"observe":observe,"mouse":mouse,"keyboard":keyboard}})).await
             }
-            Watch { session } => {
+            Watch {
+                session,
+                request,
+                since,
+            } => {
                 self.session(&session).await?;
-                let mut subscribe =
-                    json!({"v": 1, "type": "subscribe", "session": session, "since": 0});
+                let mut subscribe = json!({"v":1,"type":"subscribe","session":session,"since":since,"request_id":name(&request)?});
                 if self.paged {
                     subscribe["paged"] = json!(true);
                     subscribe["replace"] = json!(true);
@@ -459,38 +612,130 @@ impl Connection {
                 request,
                 start,
                 step,
+                cursor,
             } => {
                 name(&session)?;
-                self.ws(json!({"v":1,"type":"history","session":session,"request_id":request,"start":start,"step":step,"limit":10})).await
+                let mut msg = json!({"v":1,"type":"history","session":session,"request_id":name(&request)?,"start":start,"step":step,"limit":10});
+                if let Some(cursor) = cursor {
+                    msg["user_cursor"] = json!(cursor);
+                }
+                self.ws(msg).await
             }
             Input {
                 session,
+                worker,
                 request,
                 text,
+                run,
+            } => {
+                let s = self.session(&session).await?;
+                let msg = submission(
+                    &s,
+                    &worker,
+                    &session,
+                    run.as_deref(),
+                    &request,
+                    &text,
+                    self.steer,
+                )?;
+                self.ws(msg).await
+            }
+            Cancel {
+                session,
+                worker,
+                run,
+            } => {
+                let s = self.session(&session).await?;
+                check_target(&s, &worker, Some(&run))?;
+                self.ws(json!({"v":1,"type":"signal","session":session,"run_id":run,"operation":"cancel"})).await
+            }
+            Confirm {
+                session,
+                parent,
+                worker,
+                run,
+                prompt,
+                request,
+                allow,
+            } => {
+                let s = if let Some(owner) = parent {
+                    self.session(&owner).await?;
+                    let child = self.get(&format!("sessions/{}", name(&session)?)).await?;
+                    let s = &child["session"];
+                    if s["kind"] != "headless" || s["subagent"]["parent"] != owner {
+                        return Err("子代理归属已变化".into());
+                    }
+                    s.clone()
+                } else {
+                    self.session(&session).await?
+                };
+                check_target(&s, &worker, Some(&run))?;
+                let item = s["confirmations"].as_array().and_then(|items| {
+                    items.iter().find(|p| {
+                        p["confirmation_id"] == prompt
+                            && p["run_id"] == run
+                            && p["worker_id"] == worker
+                            && p["session_id"] == session
+                            && p["verified"] == true
+                            && p["state"] == "awaiting-decision"
+                    })
+                });
+                if item.is_none() {
+                    return Err("请求已失效或尚未验证".into());
+                }
+                if allow && item.is_some_and(|p| p["arguments_truncated"] == true) {
+                    return Err("参数显示不完整，无法在此授权".into());
+                }
+                self.ws(json!({"v":1,"type":"confirmation","session":session,"request_id":name(&request)?,"confirmation_id":prompt,"decision":if allow {"approved"} else {"denied"}})).await
+            }
+            Answer {
+                session,
+                question,
+                text,
+                index,
             } => {
                 self.session(&session).await?;
-                if text.trim().is_empty() {
-                    return Err("消息不能为空".into());
-                }
-                self.ws(
-                    json!({"v":1,"type":"input","session":session,"request_id":request,
-                    "content":[{"type":"text","modality":"text","raw":text}]}),
-                )
-                .await
+                let answer = match (text, index) {
+                    (Some(s), None) if !s.trim().is_empty() => json!({"text":s}),
+                    (None, Some(i)) => json!({"option_index":i}),
+                    _ => return Err("请选择一个选项或填写回答".into()),
+                };
+                self.ws(json!({"v":1,"type":"question_answer","session":session,"question_id":question,"answer":answer})).await
             }
-            Cancel { session, run } => {
-                name(&session)?;
-                if run.is_empty() {
-                    return Err("没有正在执行的任务".into());
+            DesktopCheck { session } => {
+                self.session(&session).await?;
+                self.post("configurations/computer-use", json!({"session":session}))
+                    .await
+            }
+            Inspect { session } => self.session(&session).await,
+            Logs { session } => {
+                self.session(&session).await?;
+                self.get(&format!("sessions/{session}/logs?limit=100"))
+                    .await
+            }
+            Remove { session, created } => {
+                let s = self.session(&session).await?;
+                if s["connected"] == true || s["created_at"] != created {
+                    return Err("会话仍在运行或已发生变化".into());
                 }
-                self.ws(json!({"v":1,"type":"signal","session":session,"run_id":run,"operation":"cancel"})).await
+                let result = request(
+                    &self.client,
+                    &self.base,
+                    Method::DELETE,
+                    &format!("sessions/{session}"),
+                    None,
+                )
+                .await?;
+                self.created.lock().await.remove(&session);
+                Ok(result)
             }
         }
     }
 }
 
 #[tauri::command]
-pub async fn hub_call(hub: State<'_, Hub>, action: Action) -> Reply {
+pub async fn hub_call(window: tauri::WebviewWindow, hub: State<'_, Hub>, action: Action) -> Reply {
+    main_only(&window)?;
     let connection = hub.0.lock().await.clone().ok_or("请先连接 Hub")?;
     if connection.tx.is_closed() {
         return Err("连接已断开，请重新连接 Hub".into());
@@ -501,6 +746,25 @@ pub async fn hub_call(hub: State<'_, Hub>, action: Action) -> Reply {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn steering_requires_both_capabilities_and_the_same_live_run() {
+        let mut session = json!({"connected":true,"identity":{"state":"live","worker_id":"w"},"last_run_id":"r","worker_capabilities":["steer","future-feature"]});
+        let msg = submission(&session, "w", "desk", Some("r"), "follow", "追加", true).unwrap();
+        assert_eq!(msg["operation"], "steer");
+        assert_eq!(msg["type"], "signal");
+        assert_eq!(msg["run_id"], "r");
+        assert_eq!(msg["request_id"], "follow");
+        assert!(msg.get("options").is_none());
+        for (worker, run, cap) in [("x", "r", true), ("w", "new", true), ("w", "r", false)] {
+            assert!(submission(&session, worker, "desk", Some(run), "id", "text", cap).is_err());
+        }
+        session["worker_capabilities"] = json!([]);
+        assert!(submission(&session, "w", "desk", Some("r"), "id", "text", true).is_err());
+        assert_eq!(
+            submission(&session, "w", "desk", None, "id", "text", false).unwrap()["type"],
+            "input"
+        );
+    }
     #[test]
     fn only_managed_local_profiles() {
         assert!(local(

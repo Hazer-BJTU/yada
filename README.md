@@ -1,17 +1,24 @@
 # YADA · Yet Another Desktop Agent
 
-A lightweight Windows desktop client for [Simplex Hub](https://github.com/Hazer-BJTU/simplex-cpp), built with Tauri 2, React and TypeScript.
+Windows x64 桌面助手，基于 Tauri 2、React 和系统 WebView2。只对接 [Simplex](https://github.com/Hazer-BJTU/simplex-cpp/releases/tag/v1.5.3)。模型调用、历史存储、工具、子进程、子代理和桌面能力由本机 Hub 与 Worker 提供。仅支持 Local 托管启动。
 
-YADA 是一个中文桌面客户端，支持悬浮对话、图形化配置和本地会话管理。Hub 和 Worker 由用户独立安装和运行，负责模型调用、工具执行与历史存储。
+## 开始使用
 
-## 使用
+Windows 需要 WebView2 和 [Visual C++ v14 x64 运行库](https://learn.microsoft.com/cpp/windows/latest-supported-vc-redist)。交互式终端的 ConPTY 依赖见[上游发布说明](https://github.com/Hazer-BJTU/simplex-cpp/releases/tag/v1.5.3)。
 
-1. 按[上游安装说明](https://github.com/Hazer-BJTU/simplex-cpp#run-your-first-session)准备匹配的 Hub 与 Worker，启动本机 Hub。
-2. 在 YADA 输入本机端口（默认 `8800`）和可选面板令牌。
-3. 在「模型与工具」新建配置，填写模型及鉴权信息。推荐引用 Hub 进程可用的环境变量。直接填写密钥会将明文写入 Hub 管理的配置与会话快照。
-4. 在「本地启动」选择 `simplex.exe`、工作目录和独立的会话存储目录。校验并保存后，选择两份配置新建会话。
+1. 完整包包含 Node、Hub、Worker 和 Windows 桌面模块。运行安装程序，或将 ZIP 整体解压到固定目录。打开应用后点「启动内置 Hub」。轻量版和开发模式可以连接已启动的本机 Hub，填写端口和可选面板令牌即可。
+2. 在「本地启动」新建配置。完整包会预填程序路径和独立存储目录。外部运行时请选择 `simplex.exe`、已有工作目录和会话存储根目录。
+3. 在「模型与工具」新建配置并填写模型与接口。推荐引用 Hub 可用的环境变量。使用内置 Hub 时，在启动应用前设置变量。直接填写密钥会将其写入 Hub 的配置和会话快照。
+4. 点「新建会话」选择两份配置。运行时可继续追加要求，工具请求在主窗口处理。更新配置库不会改变已有快照。会话停止后可在详情里更新快照。无法确认来源的旧会话须先核对并绑定本机配置。
 
-仅支持 Local 托管启动。已绑定会话沿用创建时的快照。YADA 可启停本次连接中创建的会话，其他会话请先在 Hub 启动。工具审批和提问仍在 Hub 面板处理。断开 YADA 不会停止 Hub 或 Worker。
+内置 Hub 在本机随机端口运行，使用临时令牌，数据位于 `%LOCALAPPDATA%\io.github.hazer-bjtu.yada\simplex`。断开连接保留进程，退出应用会结束内置 Hub。外部 Hub 始终独立运行。桌面观察、鼠标和键盘按会话授权，默认不授予。授权后截图可能发送给模型，输入可能影响前台窗口。请在可信环境使用。
+
+## 桌面操作
+
+- `Ctrl+Alt+Space` 或悬浮助手的笔形按钮打开快捷输入。`Enter` 提交，`Shift+Enter` 换行，`Esc` 收起并保留草稿。托盘可恢复窗口或关闭鼠标穿透。桌面偏好可调热键、主题、缩放和运行时避让。
+- 追加消息等待当前步骤结束后合入同一任务。可取消整轮，未确认的输入不会自动重发。详情里可以查看工具、计划、子代理和进程日志。
+- 语音输入默认关闭。本地模式选择自装的 [whisper.cpp](https://github.com/ggml-org/whisper.cpp) 的 `whisper-cli.exe` 与兼容模型。接口模式使用支持 multipart WAV 的 `/v1/audio/transcriptions` 完整地址，支持 HTTPS 和本机 HTTP。密钥只保留在内存中。单次录音最长 90 秒，结果先写入草稿。
+- 「助手形象 → 本机图片」可导入每张不超过 4 MiB 的 PNG / WebP。只需一张站姿图，其余姿态可选。自定义图片保存在本机 WebView2 数据库中。
 
 ## 助手形象
 
@@ -36,22 +43,22 @@ YADA 是一个中文桌面客户端，支持悬浮对话、图形化配置和本
 
 </details>
 
-## 开发
+## Windows 开发与打包
 
-Windows x64 需要 [Tauri 开发环境](https://v2.tauri.app/start/prerequisites/)、稳定版 Rust MSVC 工具链和 Node.js 24。使用系统 WebView2。
+使用 Node.js 24、稳定版 Rust MSVC 工具链和 [Tauri Windows 开发环境](https://v2.tauri.app/start/prerequisites/)。`npm ci` 后运行 `npm run dev`，连接自装 Hub。测试命令为 `npm test` 和 `cargo test --manifest-path src-tauri/Cargo.toml`。
 
-```powershell
-npm ci
-npm run dev
-```
+| 命令 | 产物 |
+| --- | --- |
+| `npm run build` / `npm run build:no-whale` | `src-tauri/target/release/` 下的独立客户端 EXE |
+| `npm run package:windows` | 含运行时和两位角色的完整包 |
+| `npm run package:windows:no-whale` | 含运行时、仅默认角色的完整包 |
+| `npm run package:client` | 连接外部 Hub 的轻量包 |
 
-运行 `npm test` 和 `cargo test --manifest-path src-tauri/Cargo.toml` 检查素材、配置编辑与协议约束。
+发布命令在 `build/windows/` 生成当前用户 NSIS 安装程序、便携 ZIP 和 SHA-256 清单。可加 `-- --portable-only` 只生成 ZIP。构建时使用 Windows 自带的 curl 和 tar，首次按需下载依赖。程序使用系统 WebView2，不附带浏览器内核、转写模型、密钥或可选的 Python PTC 环境。签名和对外发布单独处理。
 
-| 命令 | 内置形象 | 输出到 `src-tauri/target/release/` |
-| --- | --- | --- |
-| `npm run build` | 默认形象、鲸鱼娘 | `yada.exe` |
-| `npm run build:no-whale` | 仅默认形象 | `yada-no-whale.exe` |
+## 运行时升级
 
-两种构建共用 Cargo 输出目录。如需同时保留两个文件，请先运行 `npm run build:no-whale`，再运行 `npm run build`。
+基线为 Simplex 1.5.3。连接时核对 [Panel v1](https://github.com/Hazer-BJTU/simplex-cpp/blob/v1.5.3/docs/hub/hub-protocol.md) 和能力声明。只有 Hub 和当前 Worker 都支持 `steer` 才启用追加。新能力按需适配，协议主版本不匹配时拒绝连接。
 
-客户端使用 [Hub Panel v1](https://github.com/Hazer-BJTU/simplex-cpp/blob/main/docs/hub/hub-protocol.md)，连接时检查协议与功能声明。更新上游后，建议用测试会话验证启动、消息收发和历史恢复。
+- `npm run test:runtime` 会准备固定版本并在临时目录运行离线测试，覆盖真实 Worker、工具审批、64 条追加和中文历史分页。可用 `npm run test:runtime -- D:\path\to\runtime` 检查同目录结构的候选版本。
+- 升级内置版本时同步更新根目录的 SDK 开发依赖、`packaging/runtime/package.json` 与两份 npm 锁文件，并核对 `scripts/windows-runtime.mjs` 的官方校验值。配对版本、协议指纹、原生模块和回归测试都通过后再打包。

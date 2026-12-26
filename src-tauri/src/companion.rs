@@ -15,8 +15,16 @@ pub async fn set_companion_window(window: WebviewWindow, visible: bool) -> Resul
 }
 
 fn set_visible(main: &WebviewWindow, visible: bool) -> tauri::Result<()> {
+    // Sending the main window to the tray must not prevent the companion from returning.
+    let display = main
+        .app_handle()
+        .config()
+        .app
+        .windows
+        .iter()
+        .any(|entry| entry.label == "main" && entry.visible);
     if let Some(pet) = main.get_webview_window(LABEL) {
-        return if visible && main.is_visible()? {
+        return if visible && display {
             pet.show()
         } else {
             pet.hide()
@@ -35,7 +43,7 @@ fn set_visible(main: &WebviewWindow, visible: bool) -> tauri::Result<()> {
         .resizable(false)
         .always_on_top(true)
         .skip_taskbar(true)
-        .visible(main.is_visible()?)
+        .visible(display)
         .focused(false);
     if let Some(monitor) = main.current_monitor()? {
         let area = monitor.work_area();

@@ -1,0 +1,388 @@
+/* Keep controls in the compact editor large enough for pen and touch input. */
+.connect .join {
+  gap: 16px;
+}
+.connect .join .row + p {
+  margin-top: -8px;
+}
+header {
+  gap: 5px;
+}
+.chat {
+  position: relative;
+}
+.chat-hint {
+  display: block;
+  padding: 4px var(--pad);
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+.chat-hint.row {
+  display: flex;
+}
+.chat .toolbar {
+  padding: 10px var(--pad);
+  align-items: center;
+}
+.chat .toolbar .badge {
+  align-self: center;
+}
+.chat .transcript {
+  padding-bottom: 8px;
+}
+.chat .message.user {
+  background: #eff2f6;
+  color: #1b2230;
+  max-width: 83%;
+}
+.chat .message.assistant {
+  background: transparent;
+  padding-left: 0;
+  max-width: 100%;
+}
+.receipt {
+  font-weight: 600;
+  margin-bottom: 5px;
+}
+.composer {
+  background: white;
+  padding: 10px;
+  margin-bottom: 16px;
+  align-items: end;
+}
+.composer textarea {
+  background: none;
+  padding: 5px;
+}
+.composer .voice,
+.composer .cancel-run {
+  background: var(--wash);
+  color: var(--accent);
+}
+.composer .voice.recording,
+.composer .cancel-run:hover {
+  color: #ac3a37;
+  background: #fce9e8;
+}
+.composer button:disabled {
+  opacity: 0.42;
+}
+.resume {
+  margin: 10px var(--pad) 20px;
+}
+.prompt,
+.delivery {
+  margin: 10px 0;
+  padding: 12px 16px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  overflow-wrap: anywhere;
+}
+.prompt {
+  border-left: 3px solid #c49452;
+}
+.prompt > small,
+.prompt .actions,
+.prompt .row {
+  margin-top: 8px;
+}
+.prompt .actions,
+.inspector .actions {
+  padding: 6px 0;
+  border: none;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.prompt button {
+  white-space: normal;
+}
+.prompt pre,
+.inspector pre {
+  background: var(--wash);
+  white-space: pre-wrap;
+  word-break: break-word;
+  padding: 10px;
+  border-radius: 7px;
+  font-size: 12px;
+  max-height: 180px;
+  overflow: auto;
+  user-select: text;
+}
+.delivery {
+  border-style: dashed;
+  background: var(--wash);
+  padding: 7px 10px;
+  white-space: pre-wrap;
+  max-height: 140px;
+  overflow: auto;
+}
+.delivery > div:last-child {
+  font-size: 13px;
+  user-select: text;
+}
+.delivery .icon {
+  height: 24px;
+  padding: 3px;
+}
+.attention {
+  border-radius: 50%;
+  background: #ae5e12;
+  color: white;
+  font-size: 11px;
+  font-weight: 600;
+  width: 17px;
+  height: 17px;
+  text-align: center;
+}
+.inspector {
+  position: absolute;
+  right: 0;
+  top: 0;
+  bottom: 0;
+  width: min(100%, 375px);
+  padding: 19px;
+  background: #fff;
+  border-left: 1px solid var(--line);
+  box-shadow: -12px 0 24px #2237550b;
+  overflow-wrap: anywhere;
+  z-index: 1;
+}
+.inspector small {
+  margin: 8px 0;
+  user-select: text;
+}
+.inspector h3,
+.preferences h3 {
+  font-size: 14px;
+  margin: 16px 0 6px;
+}
+.inspector summary {
+  cursor: pointer;
+  margin: 8px 0;
+}
+.tool-chip {
+  display: block;
+  font-size: 12px;
+  color: var(--muted);
+  margin-top: 5px;
+  padding: 4px 9px;
+  background: var(--wash);
+}
+.preferences {
+  width: min(480px, 96vw);
+  overflow: auto;
+}
+.preferences label {
+  margin-top: 11px;
+}
+.preferences small {
+  margin-top: 8px;
+}
+.settings-pair {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+.floating.expanded {
+  padding: 0 8px 8px;
+  grid-template-rows: 38px 176px minmax(0, 1fr);
+  gap: 7px;
+}
+.floating.expanded .pet-drag {
+  width: 145px;
+  justify-self: center;
+}
+.quick-card {
+  grid-area: 3 / 1;
+  display: flex;
+  flex-direction: column;
+  padding: 9px 13px 12px;
+  gap: 5px;
+  background: white;
+  border: 1px solid #c8ced8;
+  border-radius: 15px;
+  box-shadow: 0 3px 8px #11274424;
+  min-width: 0;
+}
+.quick-card textarea {
+  width: 100%;
+  padding: 8px 9px;
+  background: var(--wash);
+  border-radius: 8px;
+  line-height: 1.6;
+}
+.quick-card small {
+  min-width: 0;
+  max-width: 155px;
+}
+.quick-card .icon {
+  height: 30px;
+}
+.quick-card .row {
+  gap: 5px;
+  min-width: 0;
+}
+.quick-card .primary {
+  padding: 6px 16px;
+}
+.floating .pet-controls {
+  padding-inline: 1px;
+}
+.floating .pet-controls button {
+  padding-inline: 6px;
+}
+.floating .pet-caption {
+  padding-inline: 8px;
+  font-size: 11px;
+  white-space: nowrap;
+}
+@media (max-width: 480px) {
+  .app header {
+    gap: 1px;
+    padding-inline: 8px;
+  }
+  header button.icon {
+    padding: 5px;
+    width: 29px;
+  }
+  .app .chat .toolbar {
+    padding-inline: 9px;
+  }
+  .chat .toolbar small {
+    display: none;
+  }
+  .app .composer {
+    margin-inline: 9px;
+    gap: 4px;
+  }
+  .composer button.icon {
+    width: 30px;
+    height: 30px;
+  }
+  .chat .toolbar button {
+    padding: 5px;
+    gap: 3px;
+    font-size: 12px;
+  }
+  .chat .toolbar .badge {
+    font-size: 11px;
+  }
+  .chat .toolbar svg {
+    width: 15px;
+  }
+}
+:root[data-mode='dark'] {
+  color-scheme: dark;
+  --accent: #e5e9f0;
+  --muted: #b3bbc6;
+  --line: #373f4b;
+  --wash: #2b333e;
+  background: #181c22;
+  color: #e3e7ed;
+}
+:root.floating-page[data-mode='dark'] {
+  background: transparent;
+}
+[data-mode='dark'] :is(aside, .intro) {
+  background: #1f252d;
+}
+[data-mode='dark']
+  :is(
+    .appearance,
+    .modal,
+    .quick-card,
+    .pet-controls,
+    .pet-caption,
+    .composer,
+    .inspector,
+    .port,
+    button,
+    input,
+    select,
+    textarea,
+    .art-options button,
+    .art-styles button[aria-pressed='true']
+  ) {
+  background: #20262f;
+  border-color: #414a59;
+  color: #e4e9f2;
+}
+[data-mode='dark'] .port input[type='number'] {
+  color: #e4e9f2;
+}
+[data-mode='dark'] :is(button.icon, button.link, button.nav, .tabs button, .change-art) {
+  color: var(--muted);
+  background: transparent;
+  border-color: transparent;
+}
+[data-mode='dark'] :is(.primary, .composer .primary, .new) {
+  background: #d7e1f1;
+  color: #162032;
+}
+[data-mode='dark']
+  :is(
+    button:hover:enabled,
+    .nav.active,
+    .selected,
+    .message.user,
+    .composer .voice,
+    .composer .cancel-run
+  ) {
+  background: #354152;
+  color: #f6f8fd;
+}
+[data-mode='dark'] .message.user {
+  color: #f6f8fd;
+}
+[data-mode='dark'] .art-options button[aria-pressed='true'] {
+  border-color: #cddcf2;
+}
+[data-mode='dark'] :is(.error, .notice.error) {
+  background: #42282c;
+  color: #ffb5b5;
+}
+[data-mode='dark'] input[role='switch']:checked {
+  background: #4276b7;
+}
+[data-mode='dark'] .quick-card textarea {
+  background: var(--wash);
+}
+[data-mode='dark'] .floating .pet-caption {
+  border-color: #4a5866;
+}
+.personal {
+  display: grid;
+  justify-items: center;
+  gap: 10px;
+  padding: 12px;
+  background: var(--wash);
+  border-radius: 9px;
+  margin-bottom: 12px;
+}
+.personal .portrait {
+  height: 155px;
+}
+.personal-portrait {
+  height: 100%;
+  pointer-events: none;
+}
+.quick-card button:disabled {
+  opacity: 0.55;
+}
+.pet-drag .personal-portrait {
+  object-fit: contain;
+}
+[data-mode='dark'] .intro,
+[data-mode='dark'] .art-options button {
+  background: #2a323e;
+}
+[data-mode='dark'] select option {
+  background: #222933;
+}
+[data-mode='dark'] .composer .voice.recording {
+  background: #773437;
+}
+[data-mode='dark'] .composer .primary:hover {
+  background: #aabbd0;
+  color: #111820;
+}

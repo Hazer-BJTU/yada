@@ -1,4 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { invoke } from '@tauri-apps/api/core'
+import { confirm } from '@tauri-apps/plugin-dialog'
+import { useConversation } from './useConversation'
+import { useVoice } from './voice'
+import { applyTheme, loadPreferences, PreferencesDialog } from './Preferences'
 import { createRoot } from 'react-dom/client'
 import { getCurrentWindow, LogicalSize } from '@tauri-apps/api/window'
 import {
@@ -17,10 +22,13 @@ import {
   RefreshCw,
   Settings2,
   Shield,
+  Play,
+  Settings,
+  PanelBottomClose,
   X,
 } from 'lucide-react'
-import { call, connect, describe, disconnect, feed } from './api'
-import type { Frame, Meta, Catalog, Session } from './api'
+import { call, connect, describe, disconnect, feed, runtimeInfo } from './api'
+import type { Frame, Meta, Catalog, Session, RuntimeInfo } from './api'
 import { identifier } from './config.ts'
 import type { Kind } from './config.ts'
 import { ConfigEditor, Field, discardEdits } from './ConfigEditor'
@@ -28,6 +36,7 @@ import { Chat, StartPage } from './Chat'
 import { AppearanceButton, AppearanceProvider, Companion } from './Companion'
 import { Floating, useDesktopAssistant } from './Floating'
 import './style.css'
+import './desktop.css'
 
 const win = getCurrentWindow()
 type Page = Kind | 'chat'
@@ -35,13 +44,17 @@ const blank: Catalog = { worker: [], launch: [] }
 
 function App() {
   const [meta, setMeta] = useState<Meta>()
-  const [port, setPort] = useState('8800')
+  const [port, setPort] = useState(() => localStorage.getItem('hub.port') || '8800')
+  const [runtime, setRuntime] = useState<RuntimeInfo>()
+  const [preferences, setPreferences] = useState(loadPreferences)
+  const [showSettings, settings] = useState(false)
+  const managedStarted = useRef(false)
   const [token, setToken] = useState('')
   const [catalog, setCatalog] = useState<Catalog>(blank)
   const [sessions, setSessions] = useState<Session[]>([])
   const [page, setPage] = useState<Page>('chat')
   const [active, setActive] = useState('')
-  const [modal, setModal] = useState<'create' | 'permissions'>()
+  const [modal, setModal] = useState<'create' | 'permissions' | 'rebind'>()
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [modalError, setModalError] = useState('')
@@ -57,7 +70,37 @@ function App() {
     (s) => s.kind !== 'headless' && catalog.launch.includes(s.spec?.launchConfig ?? ''),
   )
   const current = list.find((s) => s.session_id === active)
-  useDesktopAssistant(current?.connected ? active : '', setError)
+  const view = useConversation(meta, current)
+  const voice = useVoice(view, preferences.speech, () => settings(true), setError)
+  const { quick, releaseQuick } = useDesktopAssistant(view, preferences, voice, setError, () => {
+    if (active && !dirty.current) setPage('chat')
+  })
+  useEffect(() => {
+    runtimeInfo()
+      .then(setRuntime)
+      .catch((e) => setError(describe(e)))
+    void invoke('set_shortcut', { keys: preferences.shortcut }).catch((e) => setError(describe(e)))
+  }, [])
+  useEffect(() => applyTheme(preferences.theme), [preferences.theme])
+  const prefs = showSettings && (
+    <PreferencesDialog
+      value={preferences}
+      meta={meta}
+      save={setPreferences}
+      close={() => settings(false)}
+    />
+  )
+  const preferenceButton = (
+    <button
+      type="button"
+      title="桌面偏好"
+      aria-label="桌面偏好"
+      className="icon"
+      onClick={() => settings(true)}
+    >
+      <Settings />
+    </button>
+  )
 
   const refresh = useCallback(async () => {
     const sequence = ++load.current
@@ -79,7 +122,20 @@ function App() {
   }
   useEffect(() => {
     const unlisten = win.onCloseRequested(async (e) => {
-      if (dirty.current && !(await discardEdits())) e.preventDefault()
+      if (dirty.current && !(await discardEdits())) {
+        e.preventDefault()
+        return
+      }
+      if (
+        managedStarted.current &&
+        !(await confirm('退出将结束内置 Hub 和它管理的进程。若要继续运行，请取消并收起到托盘。', {
+          title: '退出桌面助手',
+          okLabel: '退出',
+          cancelLabel: '取消',
+          kind: 'warning',
+        }))
+      )
+        e.preventDefault()
     })
     return () => {
       void unlisten.then((f) => f())
@@ -106,9 +162,9 @@ function App() {
     setModal(undefined)
     setBusy(false)
   }
-  async function join() {
+  async function join(bundled = false) {
     const target = Number(port)
-    if (!Number.isInteger(target) || target < 1 || target > 65535) {
+    if (!bundled && (!Number.isInteger(target) || target < 1 || target > 65535)) {
       setError('请输入有效端口')
       return
     }
@@ -119,7 +175,8 @@ function App() {
     function receive(m: Frame) {
       if (seq !== generation.current) return
       if (m.type === 'disconnected') {
-        reset('与 Hub 的连接已断开，请重新连接。')
+        feed.dispatchEvent(new CustomEvent('frame', { detail: m }))
+        reset('与 Hub 的连接已断开，未确认的消息不会重发。请重新连接。')
         return
       }
       if (
@@ -129,7 +186,17 @@ function App() {
         !m.process.stop_requested
       )
         setError('Worker 已退出。请检查可执行文件、模型参数、Hub 环境变量和运行日志。')
-      if (['session', 'sessions', 'process', 'connection', 'session_removed'].includes(m.type)) {
+      if (
+        [
+          'session',
+          'sessions',
+          'process',
+          'connection',
+          'session_removed',
+          'confirmation',
+          'questions',
+        ].includes(m.type)
+      ) {
         clearTimeout(timer)
         timer = window.setTimeout(() => {
           if (seq === generation.current) void refresh()
@@ -138,7 +205,9 @@ function App() {
       feed.dispatchEvent(new CustomEvent('frame', { detail: m }))
     }
     try {
-      const info = await connect(target, token, receive)
+      const info = await connect(bundled ? 8800 : target, bundled ? '' : token, receive, bundled)
+      if (bundled) managedStarted.current = true
+      else localStorage.setItem('hub.port', String(target))
       const [configs, state] = await Promise.all([
         call<Catalog>('catalog'),
         call<{ sessions: Session[] }>('sessions'),
@@ -183,6 +252,13 @@ function App() {
     setModalError('')
     setModal('create')
   }
+  function rebind() {
+    if (!current) return
+    setSelection({ worker: current.spec.workerConfig ?? '', launch: current.spec.launchConfig ?? '' })
+    setName(active)
+    setModalError('')
+    setModal('rebind')
+  }
   async function create() {
     if (!identifier.test(name) || name.startsWith('subagent-')) {
       setModalError('请填写 1–128 个英文字母、数字、下划线或短横线，不可使用 subagent- 前缀。')
@@ -191,6 +267,12 @@ function App() {
     setBusy(true)
     setModalError('')
     try {
+      if (modal === 'rebind') {
+        await call('rebind', { session: name, ...selection })
+        setModal(undefined)
+        await refresh()
+        return
+      }
       await call('create', { session: name, ...selection })
       setModal(undefined)
       setActive(name)
@@ -257,8 +339,22 @@ function App() {
             void join()
           }}
         >
-          <h1>连接本机 Hub</h1>
-          <p>请先启动 Simplex Hub，再连接已有配置与会话。</p>
+          <div className="row">
+            <h1>连接本机 Hub</h1>
+            <div className="grow" />
+            {preferenceButton}
+          </div>
+          <p>
+            {runtime?.available
+              ? '启动随包运行时，或连接已运行的 Simplex Hub。'
+              : '请先启动 Simplex Hub，再连接已有配置与会话。'}
+          </p>
+          {runtime?.available && (
+            <button type="button" disabled={busy} className="primary" onClick={() => join(true)}>
+              <Play />
+              启动内置 Hub
+            </button>
+          )}
           <Field label="Hub 地址">
             <span className="port">
               <span>127.0.0.1</span>
@@ -288,7 +384,7 @@ function App() {
               {error}
             </div>
           )}
-          <button disabled={busy} className="primary">
+          <button disabled={busy} className={runtime?.available ? undefined : 'primary'}>
             {busy ? '连接中…' : '连接 Hub'}
             <ArrowRight />
           </button>
@@ -297,6 +393,7 @@ function App() {
             令牌仅用于本次连接
           </small>
         </form>
+        {prefs}
       </main>
     )
   const title =
@@ -338,12 +435,21 @@ function App() {
             <button
               key={s.session_id}
               title={s.session_id}
+              aria-label={s.session_id}
               className={page === 'chat' && s.session_id === active ? 'nav active' : 'nav'}
               onClick={() => navigate('chat', s.session_id)}
             >
               <MessageSquare />
               <span className="ellipsis">{s.session_id}</span>
-              {s.connected && <i className="dot" />}
+              {s.confirmations?.length ||
+              s.pending_questions ||
+              sessions.some((c) => c.subagent?.parent === s.session_id && c.confirmations?.length) ? (
+                <span className="attention" title="有待处理请求">
+                  !
+                </span>
+              ) : (
+                s.connected && <i className="dot" />
+              )}
             </button>
           ))}
           {!list.length && <small>暂时没有本地会话</small>}
@@ -352,7 +458,9 @@ function App() {
           <Plug />
           <span>
             Hub {meta.version}
-            <small>127.0.0.1:{port}</small>
+            <small>
+              {meta.bundled ? '内置 · ' : ''}127.0.0.1:{meta.listen_port ?? port}
+            </small>
           </span>
           <button
             className="icon"
@@ -369,7 +477,11 @@ function App() {
         <header>
           <h1 title={title}>{title}</h1>
           <div className="grow" />
+          {preferenceButton}
           <AppearanceButton />
+          <button className="icon" title="收起到托盘" onClick={() => void win.hide()}>
+            <PanelBottomClose />
+          </button>
           <button className="icon" title="刷新会话和配置列表" onClick={reload}>
             <RefreshCw />
           </button>
@@ -400,13 +512,18 @@ function App() {
           </div>
         )}
         {page === 'chat' ? (
-          current ? (
+          current && view ? (
             <Chat
               key={active}
-              session={current}
+              view={view}
+              sessions={sessions}
+              voice={voice}
+              quick={quick}
+              releaseQuick={releaseQuick}
+              rebind={rebind}
+              removed={() => setActive('')}
               refresh={refresh}
               permissions={permissions}
-              historyEnabled={meta.capabilities.includes('session-history')}
             />
           ) : (
             <StartPage create={() => openNew()} models={() => navigate('worker')} />
@@ -416,6 +533,7 @@ function App() {
             key={page}
             kind={page}
             catalog={catalog}
+            runtime={meta.bundled ? runtime : undefined}
             initial={selection[page] || undefined}
             dirty={(value) => {
               dirty.current = value
@@ -428,12 +546,19 @@ function App() {
           />
         )}
       </article>
+      {prefs}
       {modal && (
         <div className="overlay">
           <section role="dialog" aria-modal="true" className="modal">
             <div className="row">
-              <div className="square">{modal === 'create' ? <Settings2 /> : <Shield />}</div>
-              <h2>{modal === 'create' ? '新建本地会话' : '桌面权限'}</h2>
+              <div className="square">{modal !== 'permissions' ? <Settings2 /> : <Shield />}</div>
+              <h2>
+                {modal === 'create'
+                  ? '新建本地会话'
+                  : modal === 'rebind'
+                    ? '更新本机会话配置'
+                    : '桌面权限'}
+              </h2>
               <div className="grow" />
               <button
                 className="icon"
@@ -444,11 +569,12 @@ function App() {
                 <X />
               </button>
             </div>
-            {modal === 'create' ? (
+            {modal !== 'permissions' ? (
               <>
                 <Field label="会话 ID">
                   <input
                     autoFocus
+                    disabled={modal === 'rebind'}
                     placeholder="例如 project-01"
                     value={name}
                     onChange={(e) => setName(e.target.value)}
@@ -468,7 +594,9 @@ function App() {
                   </Field>
                 ))}
                 <small>
-                  仅在本机启动。会话使用创建时的配置快照，不会随配置库更新。启用桌面访问前请检查权限。
+                  {modal === 'rebind'
+                    ? '将使用所选配置覆盖此会话的启动和模型快照。请确认工作目录和工具权限。'
+                    : '仅在本机启动。会话使用创建时的配置快照，不会随配置库更新。启用桌面访问前请检查权限。'}
                 </small>
                 {selection.worker === 'default' && (
                   <small>Hub 的默认配置可能含有待填写的模型占位符，请先检查。</small>
@@ -514,14 +642,14 @@ function App() {
               <button disabled={busy} onClick={() => setModal(undefined)}>
                 取消
               </button>
-              {modal === 'create' ? (
+              {modal !== 'permissions' ? (
                 <button
                   className="primary"
                   disabled={busy || !selection.worker || !selection.launch}
                   onClick={create}
                 >
                   <ArrowRight />
-                  创建并启动
+                  {modal === 'create' ? '创建并启动' : '更新快照'}
                 </button>
               ) : (
                 <button
@@ -541,6 +669,9 @@ function App() {
   )
 }
 
+matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => {
+  if (document.documentElement.dataset.theme === 'system') applyTheme('system')
+})
 const floating = win.label === 'companion'
 if (floating) document.documentElement.classList.add('floating-page')
 createRoot(document.getElementById('root')!).render(
