@@ -136,7 +136,7 @@ export function Decisions({
       shell.current.querySelectorAll<HTMLElement>('.review-bar,.request-content,.review-actions'),
     )
     const observer = new ResizeObserver(() => {
-      const height = Math.ceil(nodes.reduce((n, el) => n + el.offsetHeight, 2))
+      const height = Math.ceil(nodes.reduce((n, el) => n + el.offsetHeight, 0))
       void win.emitTo('main', 'decision-height', height)
     })
     nodes.forEach((node) => observer.observe(node))

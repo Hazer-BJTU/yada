@@ -2,7 +2,14 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { advance, resting, statusOf, type Activity } from '../src/activity.ts'
 import { thoughtPreview, bubbleLine, enqueue, enqueueAction, settled } from '../src/bubble.ts'
-import { bubbleLayout, portraitLayout, chatLayout, type Rect, type Screen } from '../src/windowLayout.ts'
+import {
+  bubbleLayout,
+  portraitHead,
+  portraitLayout,
+  chatLayout,
+  type Rect,
+  type Screen,
+} from '../src/windowLayout.ts'
 
 const options = { bubbleMode: 'both', bubblePrivacy: true }
 const text = (raw: string) => ({ type: 'text', modality: 'text', raw })
@@ -136,6 +143,81 @@ test('approval, questions, cancellation and disconnect clear the queue. Replay s
     ).cues,
     undefined,
   )
+})
+
+test('visible hair anchors the bubble independently of the toolbar and artwork margins', () => {
+  for (const dpi of [1, 1.25, 1.5, 2])
+    for (const scale of [50, 100, 225]) {
+      const screens = [
+        {
+          scaleFactor: dpi,
+          workArea: { position: { x: -2850, y: -300 }, size: { width: 2850, height: 2400 } },
+        },
+      ]
+      const pet = portraitLayout(screens, undefined, scale)
+      const b = pet.bounds,
+        px = (n: number) => Math.round(n * dpi)
+      const bar = px(38)
+      const bitmap = new Uint8Array((b.height + bar) * b.width * 4)
+      const pixel = (x: number, y: number, alpha = 255) => {
+        bitmap[(y * b.width + x) * 4 + 3] = alpha
+      }
+      pixel(0, 0)
+      pixel(0, bar, 1)
+      pixel(0, b.height)
+      assert.equal(portraitHead(pet, bitmap, bar), undefined)
+      const left = Math.floor(b.width / 2) - px(22),
+        right = Math.floor(b.width / 2) + px(19),
+        top = bar + px(9)
+      pixel(left, top)
+      pixel(right, top + px(8))
+      pixel(0, top + px(50))
+      const head = portraitHead(pet, bitmap, bar)!
+      assert.equal(head.y, b.y + top)
+      assert.equal(head.x, b.x + left)
+      assert.equal(head.width, right - left + 1)
+      const height = px(78),
+        width = px(165)
+      const layout = bubbleLayout({ ...pet, head }, width, height, [])!
+      const r = layout.bounds
+      assert.equal(r.x + r.width, head.x - px(2))
+      assert.ok(r.y + height > head.y)
+      assert.ok(r.y + height + layout.travel <= head.y + head.height)
+      assert.ok(layout.hover)
+      assert.equal(layout.hover.y, r.y)
+      assert.ok(layout.hover.x + width <= b.x + Math.floor(b.width / 2) - 2 * px(28))
+    }
+})
+
+test('with both sides occupied, the bubble stays immediately above the visible crown', () => {
+  const screen = {
+    scaleFactor: 1,
+    workArea: { position: { x: 0, y: 0 }, size: { width: 1600, height: 900 } },
+  }
+  const pet = portraitLayout([screen], { x: 722, y: 300, width: 156, height: 242 }, 100)
+  const head = { x: 775, y: 342, width: 60, height: 34 }
+  const layout = bubbleLayout({ ...pet, head }, 174, 74, [
+    { x: 0, y: 0, width: 704, height: 900 },
+    { x: 901, y: 0, width: 699, height: 900 },
+  ])!
+  assert.equal(layout.bounds.y + 74, head.y - 2)
+  assert.ok(layout.bounds.y + 74 + layout.travel <= head.y)
+  assert.equal(layout.bounds.x + layout.tip, 805)
+  assert.ok(layout.hover && layout.hover.y + 74 <= pet.bounds.y + 5)
+})
+
+test('an off-center head keeps the full two-line bubble between the chat and display edge', () => {
+  const screens = [
+    { scaleFactor: 1.5, workArea: { position: { x: 0, y: 0 }, size: { width: 2560, height: 1528 } } },
+  ]
+  const pet = portraitLayout(screens, undefined, 100)
+  const head = { x: 2335, y: 1189, width: 98, height: 51 }
+  const chat = chatLayout(screens, undefined, pet.bounds, 440, 520)
+  const result = bubbleLayout({ ...pet, head }, 275, 117, [chat])!
+  assert.ok(result.bounds.x > chat.x + chat.width)
+  assert.ok(result.bounds.x + 275 <= 2560)
+  assert.equal(result.bounds.x + result.tip, 2384)
+  assert.equal(result.bounds.y + 117, head.y - 3)
 })
 
 test('bubble placement respects chat, approval, head and taskbar at both DPIs', () => {

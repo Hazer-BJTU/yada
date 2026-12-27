@@ -14,7 +14,13 @@ import {
 } from './activity'
 import { imageFor, usePictures } from './personal'
 import { useAppearance } from './Companion'
-import { portraitLayout, readPosition, rememberPosition, type PortraitPosition } from './windowLayout'
+import {
+  portraitLayout,
+  portraitHead,
+  readPosition,
+  rememberPosition,
+  type PortraitPosition,
+} from './windowLayout'
 import type { Preferences } from './Preferences'
 
 const win = getCurrentWindow()
@@ -118,7 +124,7 @@ export function usePortrait(
   const pictures = usePictures(personal ? version : '')
   const [idle, setIdle] = useState<IdlePose>('idle')
   const [move, relocate] = useState(0)
-  const [position, placed] = useState<PortraitPosition>()
+  const [position, placed] = useState<PortraitPosition & { pose: Pose }>()
   const [systemDark, changeMode] = useState(() => matchMedia('(prefers-color-scheme:dark)').matches)
   const dark = prefs.theme === 'system' ? systemDark : prefs.theme === 'dark'
   const { scale, resetPositions } = prefs
@@ -193,12 +199,13 @@ export function usePortrait(
               : '待处理 · ' + attention
             : activityLabels[status] + (pending ? ' · 待合入 ' + pending : '')
       const { pixels, metrics } = draw(image, portrait, style, !!art, target, layout, label, dark)
+      const head = portraitHead(layout, pixels, metrics.bar)
       await invoke('paint_portrait', pixels, {
         headers: { 'x-portrait': JSON.stringify({ ...metrics, attention: !!attention }) },
       })
       if (!stale) {
         rememberPosition('portrait', layout.bounds, resetPositions)
-        placed(layout)
+        placed({ ...layout, head, pose: target })
       }
     }
     const schedule = () => {
@@ -236,5 +243,6 @@ export function usePortrait(
   function shufflePose() {
     if (status === 'idle') setIdle((old) => nextIdle(old))
   }
-  return { shufflePose, position: visible ? position : undefined, systemDark }
+  const anchor = visible && position ? { ...position, ready: position.pose === target } : undefined
+  return { shufflePose, position: anchor, systemDark }
 }

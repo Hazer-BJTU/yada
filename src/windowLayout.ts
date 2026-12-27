@@ -76,38 +76,93 @@ export function portraitLayout(screens: Screen[], old: Rect | undefined, percent
   return { bounds, work, dpi, faceRight: bounds.x + bounds.width / 2 < work.x + work.width / 2 }
 }
 
-export type PortraitPosition = ReturnType<typeof portraitLayout>
+export type PortraitPosition = ReturnType<typeof portraitLayout> & { head?: Rect }
 
-// The visible character starts below a reserved 38 px hover toolbar. Use the
-// head as the anchor, but leave the entire toolbar and both panels usable.
+// Measure the visible crown once per rendered pose. Custom PNGs can have
+// arbitrary transparent margins, and the artwork need not be centered.
+export function portraitHead(pet: PortraitPosition, pixels: Uint8Array, bar: number): Rect | undefined {
+  const { bounds: b, dpi } = pet
+  const depth = Math.round(Math.min(34 * dpi, (b.height - bar) * 0.18))
+  let top = -1,
+    left = b.width,
+    right = -1
+  for (let y = bar; y < b.height && (top === -1 || y < top + depth); y++) {
+    for (let x = 0, offset = 4 * y * b.width + 3; x < b.width; x++, offset += 4) {
+      if (pixels[offset] < 48) continue
+      if (top === -1) top = y
+      left = Math.min(left, x)
+      right = Math.max(right, x)
+    }
+  }
+  if (top < 0) return
+  return { x: b.x + left, y: b.y + top, width: right - left + 1, height: Math.min(b.height - top, depth) }
+}
+
 export function bubbleLayout(pet: PortraitPosition, width: number, height: number, obstacles: Rect[]) {
   const { bounds: b, work, dpi, faceRight } = pet
-  const gap = Math.round(6 * dpi)
-  const center = Math.round(b.x + b.width / 2)
-  const bar = Math.round(38 * dpi)
-  const body = { ...b, y: b.y + bar, height: b.height - bar }
-  const top = body.y - gap - height
-  const inset = Math.round(0.15 * b.width)
+  const px = (v: number) => Math.round(v * dpi)
+  const gap = px(2)
+  const head = pet.head ?? { x: b.x, y: b.y + px(38), width: b.width, height: px(34) }
+  const center = Math.round(head.x + head.width / 2)
+  // Let the tail come alongside the hair. Keep room for the 6 px entrance motion.
+  const sideY = head.y + Math.max(0, head.height - px(6)) - height
+  const above = head.y - gap - height
+  // A chat docked against a screen edge can leave enough width above the
+  // portrait if the body slides sideways while the tail stays over the crown.
+  let start = work.x,
+    end = work.x + work.width
+  for (const panel of obstacles) {
+    if (panel.y + panel.height <= above || panel.y >= head.y) continue
+    if (panel.x + panel.width <= center) start = Math.max(start, panel.x + panel.width + gap)
+    if (panel.x >= center) end = Math.min(end, panel.x - gap)
+  }
+  const aboveX = clamp(center - width / 2, start, end - width)
   const candidates = [
-    { x: center - inset - width, y: top, side: 'left' },
-    { x: center + inset, y: top, side: 'right' },
-    { x: center - Math.round(width / 2), y: top, side: 'above' },
-    { x: b.x - gap - width, y: b.y + Math.round(40 * dpi), side: 'left' },
-    { x: b.x + b.width + gap, y: b.y + Math.round(40 * dpi), side: 'right' },
+    { x: head.x - gap - width, y: sideY, side: 'left' },
+    { x: head.x + head.width + gap, y: sideY, side: 'right' },
+    { x: aboveX, y: above, side: 'above' },
+    { x: b.x - gap - width, y: head.y, side: 'left' },
+    { x: b.x + b.width + gap, y: head.y, side: 'right' },
   ] as const
+  const clear = (r: Rect) => !obstacles.some((o) => overlap(o, r))
   const choices = candidates
     .map(({ x, y, side }, i) => {
-      const rect = fit({ x, y, width, height }, work)
-      const covered = obstacles.reduce((n, r) => n + overlap(rect, r), 0)
-      const shift = Math.abs(x - rect.x) + Math.abs(y - rect.y)
+      const r = fit({ x, y, width, height }, work)
+      if (r.width !== width || r.height !== height || !clear(r)) return
+      // A constrained top position must not slide down onto the face.
+      if (side === 'above' && r.y > above) return
+      if (side !== 'above' && (r.x !== x || (r.y > sideY && r.x < b.x + b.width && r.x + r.width > b.x)))
+        return
       const preference = i < 2 ? (faceRight === (side === 'right') ? 0 : 1) : i
-      return { bounds: rect, score: covered * 100 + shift / dpi + preference }
+      return { bounds: r, score: preference + (Math.abs(x - r.x) + Math.abs(y - r.y)) / dpi }
     })
-    .filter((c) => !overlap(body, c.bounds) && c.bounds.width === width && c.bounds.height === height)
+    .filter((c) => !!c)
   const bounds = choices.sort((a, b) => a.score - b.score)[0]?.bounds
-  if (!bounds || obstacles.some((r) => overlap(bounds, r))) return
-  const tip = clamp(center - bounds.x, Math.round(22 * dpi), width - Math.round(22 * dpi))
-  return { bounds, tip, direction: Math.sign(center - bounds.x - tip) }
+  if (!bounds) return
+  const tip = clamp(center - bounds.x, px(15), width - px(15))
+  const direction = Math.sign(center - bounds.x - tip)
+  const travel = bounds.y + height <= head.y ? gap : px(6)
+  // Slide just clear of the actual button row on hover. Do not lift a side
+  // bubble by an entire toolbar height if a small lateral shift suffices.
+  const half = Math.min(Math.floor(b.width / 4), px(28)) * 2
+  const toolbar = {
+    x: b.x + Math.floor(b.width / 2) - half,
+    y: b.y + px(5),
+    width: 2 * half,
+    height: px(28),
+  }
+  let hover: Rect | undefined
+  if (overlap(bounds, toolbar)) {
+    const left = bounds.x + width <= center
+    const right = bounds.x >= center
+    const beside = left ? toolbar.x - gap - width : toolbar.x + toolbar.width + gap
+    const lateral = { ...bounds, x: beside }
+    const up = { ...bounds, y: toolbar.y - gap - height }
+    if ((left || right) && beside >= work.x && beside + width <= work.x + work.width && clear(lateral))
+      hover = lateral
+    else if (up.y >= work.y && clear(up)) hover = up
+  }
+  return { bounds, tip, direction, travel, hover }
 }
 export function chatLayout(
   screens: Screen[],

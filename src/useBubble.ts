@@ -6,7 +6,7 @@ import { type Rect, type PortraitPosition } from './windowLayout'
 import { panelAppearance } from './panelAppearance'
 
 export function useBubble(
-  position: PortraitPosition | undefined,
+  position: (PortraitPosition & { ready: boolean }) | undefined,
   line: BubbleLine | undefined,
   chat: Rect | undefined,
   decision: Rect | undefined,
@@ -30,6 +30,9 @@ export function useBubble(
   const geometry = JSON.stringify([position, chat, decision])
   const content = line ? line.kind + ' ' + line.text : ''
   useEffect(() => {
+    // Leave the existing bubble in place until the incoming pose supplies
+    // its own silhouette. Hiding the pet or ending a cue still takes effect immediately.
+    if (position && !position.ready && line) return
     let stale = false
     const render = async () => {
       if (stale) return

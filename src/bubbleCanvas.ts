@@ -50,7 +50,7 @@ export function drawBubble(
   if (!ctx) throw Error('无法创建气泡图层')
   const font = '500 ' + px(14) + 'px "Segoe UI","Microsoft YaHei UI",sans-serif'
   const thought = line.kind === 'thought'
-  const tail = px(thought ? 19 : 9)
+  const tail = px(thought ? 12 : 6)
   const base = px(42)
   const extra = line.dots ? px(22) : 0
   const margin = px(15)
@@ -65,7 +65,7 @@ export function drawBubble(
     const height = h + tail
     const layout = bubbleLayout(pet, width, height, obstacles)
     if (!layout) continue
-    const { tip, direction, bounds } = layout
+    const { tip, direction, bounds, travel, hover } = layout
     canvas.width = width
     canvas.height = height
     ctx.fillStyle = dark ? 'rgba(27,30,37,.94)' : 'rgba(255,255,255,.96)'
@@ -77,14 +77,14 @@ export function drawBubble(
     ctx.stroke()
     ctx.beginPath()
     if (thought) {
-      ctx.arc(tip, h + px(6), px(3.5), 0, Math.PI * 2)
-      const x = tip + direction * px(10)
-      ctx.moveTo(x, h + px(15))
-      ctx.arc(x, h + px(15), px(2.2), 0, Math.PI * 2)
+      ctx.arc(tip, h + px(4.2), px(2.8), 0, Math.PI * 2)
+      const x = tip + direction * px(8)
+      ctx.moveTo(x, h + px(10))
+      ctx.arc(x, h + px(10), px(1.8), 0, Math.PI * 2)
     } else {
       ctx.moveTo(tip - px(7), h - dpi)
       ctx.lineTo(tip + px(7), h - dpi)
-      ctx.lineTo(tip + direction * px(6), h + px(7))
+      ctx.lineTo(tip + direction * px(7), h + px(5.5))
       ctx.closePath()
     }
     ctx.fill()
@@ -128,6 +128,6 @@ export function drawBubble(
       }
     }
     const pixels = new Uint8Array(ctx.getImageData(0, 0, width, height).data.buffer)
-    return { pixels, metrics: { pet: pet.bounds, bounds, dots, travel: px(6) } }
+    return { pixels, metrics: { pet: pet.bounds, bounds, dots, travel, hover } }
   }
 }

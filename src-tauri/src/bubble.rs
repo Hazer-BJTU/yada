@@ -24,6 +24,7 @@ thread_local! {static BUBBLE:RefCell<Option<Bubble>>=const{RefCell::new(None)};}
 #[derive(Deserialize)]
 struct Metrics {
     bounds: Rect,
+    hover: Option<Rect>,
     pet: Rect,
     dots: Option<Rect>,
     motion: bool,
@@ -43,6 +44,8 @@ impl Frame {
         let b = m.bounds;
         if !b.valid()
             || !m.pet.valid()
+            || m.hover
+                .is_some_and(|r| !r.valid() || r.width != b.width || r.height != b.height)
             || b.width > 2048
             || b.height > 1024
             || !(0..=48).contains(&m.travel)
@@ -170,12 +173,9 @@ impl Bubble {
         };
         let offset = (m.travel as f32 * if f.leaving { 1.0 - rest } else { rest }) as i32;
         if self.hover
-            && r.y + r.height > m.pet.y
-            && r.y < m.pet.y + m.pet.height
-            && r.x < m.pet.x + m.pet.width
-            && r.x + r.width > m.pet.x
+            && let Some(hover) = m.hover
         {
-            r.y = m.pet.y.saturating_sub(r.height + m.travel);
+            r = hover;
         }
         r.x = r.x.saturating_add(self.delta.0);
         r.y = r.y.saturating_add(self.delta.1).saturating_add(offset);
@@ -330,6 +330,7 @@ mod tests {
         };
         Metrics {
             bounds,
+            hover: None,
             pet: bounds,
             motion: true,
             change: true,

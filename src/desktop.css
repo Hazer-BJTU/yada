@@ -15,7 +15,6 @@ header {
   flex-direction: column;
   overflow: hidden;
   background: #fff;
-  border: 1px solid #cbd2dc;
 }
 .chat-bar {
   padding: 8px 9px 8px 16px;
@@ -23,7 +22,6 @@ header {
   align-items: center;
   gap: 3px;
   user-select: none;
-  border-bottom: 1px solid var(--line);
 }
 .chat-bar select {
   width: auto;
