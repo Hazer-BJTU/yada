@@ -137,6 +137,7 @@ try {
   )
   ws = new WebSocket('ws://' + host + PANEL_SOCKET_PATH, { headers })
   let view,
+    options,
     welcomed = false,
     historyPages = 0,
     historyDone = false
@@ -147,6 +148,7 @@ try {
       assert.equal(frame.hub.transcript_epoch, meta.transcript_epoch)
       welcomed = true
     }
+    if (frame.envelope?.event === 'options') options = frame.envelope.data
     if (frame.envelope?.event === 'history') {
       historyPages++
       const d = frame.envelope.data
@@ -159,6 +161,7 @@ try {
     const request_id = f.request
     if (op === 'watch')
       wire({ type: 'subscribe', request_id, paged: true, replace: true, since: f.since })
+    else if (op === 'options') wire({ type: 'signal', operation: 'options' })
     else if (op === 'history')
       wire({
         type: 'history',
@@ -175,6 +178,7 @@ try {
         run_id: f.run,
         request_id,
         content: content(f.text),
+        options: f.options,
       })
     else if (op === 'confirm')
       wire({ type: 'confirmation', request_id, decision: 'denied', confirmation_id: f.prompt })
@@ -182,8 +186,18 @@ try {
   })
   view.attach()
   await until(() => view.ready, 'subscription')
+  await until(() => view.mem.options.state === 'ready', 'runtime options')
+  const menu = view.mem.options.menu
+  const model = menu.model.values.at(-1),
+    effort = menu.effort.values.at(-1)
+  assert.ok(model && effort)
+  assert.ok(view.choose({ field: 'model', value: model }))
+  assert.ok(view.choose({ field: 'reasoning_effort', value: effort }))
+  assert.ok(view.choose({ field: 'approval', value: 'ask' }))
   assert.ok(view.submit('first', view.target))
   await until(() => view.prompts.some((p) => p.verified), 'mock tool request')
+  assert.ok(view.choose({ field: 'approval', value: 'deny' }))
+  assert.ok(view.choose({ field: 'reasoning_effort', value: menu.effort.values[0] }))
   const inputs = Array.from({ length: 64 }, (_, i) => '补充 ' + i + ' ' + '世界'.repeat(380))
   for (const [i, text] of inputs.entries()) {
     assert.ok(view.submit(text, view.target))
@@ -196,10 +210,17 @@ try {
   const users = view.mem.lines.filter((l) => l.role === 'user')
   assert.equal(users.length, 2)
   assert.ok(users[1].text === inputs.join('\n\n'), 'UTF-8 continuation or delivery order mismatch')
+  options = undefined
+  view.requestOptions()
+  await until(() => options, 'effective worker options')
+  assert.equal(options.model.current.model, model)
+  assert.equal(options.model.current.reasoning_effort, effort)
+  assert.equal(options.confirmation.current.mode, 'ask')
+  assert.equal(view.mem.options.menu.approval, 'deny')
   console.log(
     'PASS Simplex ' +
       version +
-      ' / Panel v1 / local process / deny tool / 64 steering messages / history pages ' +
+      ' / Panel v1 / local process / turn settings / deny tool / 64 steering messages / history pages ' +
       historyPages,
   )
 } finally {

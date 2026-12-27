@@ -11,13 +11,142 @@ import {
   Settings2,
   MessageSquare,
   ChevronDown,
+  Box,
+  Brain,
+  ShieldCheck,
+  RefreshCw,
 } from 'lucide-react'
 import type { OperatorQuestion, ConfirmationPrompt } from '@hazer-bjtu/simplex-hub/ui'
 import { deliveryLabels } from './conversation'
 import type { ChatCommand, ChatSnapshot } from './companionChat'
+import type { ChoiceKey } from './turnOptions'
 
 type Dispatch = (command: ChatCommand) => Promise<void>
 type Props = { view: ChatSnapshot; dispatch: Dispatch }
+
+const effortLabels = new Map(
+  Object.entries({
+    none: '关闭',
+    minimal: '最低',
+    low: '低',
+    medium: '中',
+    high: '高',
+    xhigh: '极高',
+    max: '最高',
+    auto: '自动',
+  }),
+)
+const approvalLabels = new Map(Object.entries({ ask: '每次询问', approve: '自动批准', deny: '自动拒绝' }))
+
+function TurnControls({ view, dispatch, fail }: Props & { fail: (e: string) => void }) {
+  const { menu, connected } = view
+  const next = view.run ? '下轮任务生效' : '下次发送生效'
+  const loading = connected && menu.state === 'loading'
+  function picker(
+    key: ChoiceKey,
+    label: string,
+    values: string[],
+    value: string,
+    empty: string,
+    detail: string,
+  ) {
+    const Icon = key === 'model' ? Box : key === 'approval' ? ShieldCheck : Brain
+    const display = (v: string) =>
+      key === 'model' ? v : ((key === 'approval' ? approvalLabels : effortLabels).get(v) ?? v)
+    const disabled =
+      !connected ||
+      menu.state !== 'ready' ||
+      !values.length ||
+      (key === 'approval' && values.length === 1)
+    return (
+      <div
+        className={
+          'turn-choice turn-' + key + (key === 'approval' && value === 'approve' ? ' automatic' : '')
+        }
+        title={
+          label +
+          ' · ' +
+          (value ? display(value) : empty) +
+          ' · ' +
+          (disabled
+            ? !connected
+              ? '会话已停止'
+              : loading
+                ? '正在读取选项'
+                : '当前 Worker 未提供其他选项'
+            : detail + '，' + next)
+        }
+      >
+        <Icon aria-hidden />
+        <select
+          aria-label={label}
+          value={value}
+          disabled={disabled}
+          onChange={(e) =>
+            void dispatch({ kind: 'option', field: key, value: e.target.value }).catch(() =>
+              fail('选项更新失败，请重试。'),
+            )
+          }
+        >
+          {!values.includes(value) && (
+            <option value={value} disabled>
+              {value ? display(value) : empty}
+            </option>
+          )}
+          {values.map((v) => (
+            <option key={v} value={v}>
+              {display(v)}
+            </option>
+          ))}
+        </select>
+        {!disabled && <ChevronDown aria-hidden />}
+      </div>
+    )
+  }
+  return (
+    <div className="turn-options" role="group" aria-label="下轮任务设置">
+      {view.run && (
+        <span className="next-turn" title={next}>
+          下轮
+        </span>
+      )}
+      {picker(
+        'model',
+        '模型',
+        menu.model.values,
+        menu.model.value,
+        view.model || '默认模型',
+        '使用当前服务提供的模型',
+      )}
+      {picker(
+        'reasoning_effort',
+        '思考强度',
+        menu.effort.values,
+        menu.effort.value,
+        loading ? '强度' : menu.effort.values.length ? '默认强度' : '无强度选项',
+        '调整模型的推理深度',
+      )}
+      {picker(
+        'approval',
+        '审批规则',
+        menu.modes,
+        menu.approval,
+        '每次询问',
+        '仅适用于需要确认的工具调用',
+      )}
+      {connected && menu.state === 'failed' && (
+        <button
+          className="icon retry-options"
+          title="重新获取选项"
+          aria-label="重新获取选项"
+          onClick={() => void dispatch({ kind: 'refreshOptions' }).catch(() => fail('无法获取运行选项'))}
+        >
+          <RefreshCw />
+        </button>
+      )}
+    </div>
+  )
+}
 
 function Question({ q, view, dispatch }: Props & { q: OperatorQuestion }) {
   const [text, set] = useState('')
@@ -406,66 +535,69 @@ export function Chat({
         </div>
       )}
       <div className="composer">
-        <textarea
-          ref={field}
-          readOnly={sending}
-          rows={2}
-          aria-label="消息"
-          value={draft}
-          placeholder={
-            !connected
-              ? '启动后可发送，草稿会保留'
-              : steer
-                ? '补充当前任务的要求…'
-                : blocked
-                  ? '当前任务无法追加，草稿会保留'
-                  : ctrlEnter
-                    ? 'Ctrl + Enter 发送'
-                    : '发送消息  ·  Shift + Enter 换行'
-          }
-          onChange={(e) => edit(e.target.value)}
-          onKeyDown={(e) => {
-            if (
-              e.key === 'Enter' &&
-              !e.shiftKey &&
-              (!ctrlEnter || e.ctrlKey) &&
-              !e.nativeEvent.isComposing &&
-              e.keyCode !== 229
-            ) {
-              e.preventDefault()
-              send()
+        <div className="composer-line">
+          <textarea
+            ref={field}
+            readOnly={sending}
+            rows={2}
+            aria-label="消息"
+            value={draft}
+            placeholder={
+              !connected
+                ? '启动后可发送，草稿会保留'
+                : steer
+                  ? '补充当前任务的要求…'
+                  : blocked
+                    ? '当前任务无法追加，草稿会保留'
+                    : ctrlEnter
+                      ? 'Ctrl + Enter 发送'
+                      : '发送消息  ·  Shift + Enter 换行'
             }
-          }}
-        />
-        <button
-          className={'icon voice ' + voice}
-          title={voiceLabels[voice] + ' · ' + voiceHint}
-          aria-label={voiceLabels[voice]}
-          disabled={['requesting', 'transcribing'].includes(voice)}
-          onClick={() => void dispatch({ kind: 'mic' })}
-        >
-          {voice === 'recording' ? <Square /> : <Mic />}
-        </button>
-        {view.run && (
+            onChange={(e) => edit(e.target.value)}
+            onKeyDown={(e) => {
+              if (
+                e.key === 'Enter' &&
+                !e.shiftKey &&
+                (!ctrlEnter || e.ctrlKey) &&
+                !e.nativeEvent.isComposing &&
+                e.keyCode !== 229
+              ) {
+                e.preventDefault()
+                send()
+              }
+            }}
+          />
           <button
-            className="icon cancel-run"
-            title="取消任务"
-            aria-label="取消任务"
-            disabled={view.cancelling}
-            onClick={() => void dispatch({ kind: 'cancel' })}
+            className={'icon voice ' + voice}
+            title={voiceLabels[voice] + ' · ' + voiceHint}
+            aria-label={voiceLabels[voice]}
+            disabled={['requesting', 'transcribing'].includes(voice)}
+            onClick={() => void dispatch({ kind: 'mic' })}
           >
-            <CircleStop />
+            {voice === 'recording' ? <Square /> : <Mic />}
           </button>
-        )}
-        <button
-          className="primary icon"
-          aria-label={steer ? '追加' : '发送'}
-          title={steer ? '追加到当前任务' : '发送'}
-          disabled={disabled}
-          onClick={send}
-        >
-          {steer ? <Plus /> : <ArrowUp />}
-        </button>
+          {view.run && (
+            <button
+              className="icon cancel-run"
+              title="取消任务"
+              aria-label="取消任务"
+              disabled={view.cancelling}
+              onClick={() => void dispatch({ kind: 'cancel' })}
+            >
+              <CircleStop />
+            </button>
+          )}
+          <button
+            className="primary icon"
+            aria-label={steer ? '追加' : '发送'}
+            title={steer ? '追加到当前任务' : '发送'}
+            disabled={disabled}
+            onClick={send}
+          >
+            {steer ? <Plus /> : <ArrowUp />}
+          </button>
+        </div>
+        <TurnControls view={view} dispatch={dispatch} fail={fail} />
       </div>
 
       {details && <Details view={view} close={() => setDetails(false)} />}

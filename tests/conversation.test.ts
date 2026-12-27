@@ -61,7 +61,7 @@ test('both ends must advertise steer, no fallback to a new turn', async () => {
     assert.equal(view.mem.draft, '保留')
     assert.deepEqual(
       sent.map((c) => c.op),
-      ['watch'],
+      ['watch', 'options'],
     )
   }
 })
@@ -341,15 +341,18 @@ test('child decisions must match the live parent, child, worker, run and untrunc
   dispatch({ ...decide, session: 'desk' })
   prompt.verified = false
   dispatch(decide)
-  assert.equal(sent.length, 1)
+  assert.deepEqual(
+    sent.map((m) => m.op),
+    ['watch', 'options'],
+  )
   prompt.verified = true
   dispatch(decide)
   dispatch(decide)
-  assert.equal(sent.length, 2)
-  assert.equal(sent[1].op, 'confirm')
-  assert.equal(sent[1].session, 'child')
-  assert.equal(sent[1].parent, 'desk')
-  assert.equal(sent[1].allow, true)
+  assert.equal(sent.length, 3)
+  assert.equal(sent[2].op, 'confirm')
+  assert.equal(sent[2].session, 'child')
+  assert.equal(sent[2].parent, 'desk')
+  assert.equal(sent[2].allow, true)
 })
 
 test('voice sends only recognized speech and preserves the unsent typed draft', async () => {
@@ -385,4 +388,150 @@ test('voice preserves the transcript when the Worker cannot steer', async () => 
   await tick()
   assert.equal(sent.filter((m) => m.op === 'input').length, 0)
   assert.equal(view.mem.draft, '语音未发')
+})
+
+const optionsEvent = {
+  model: {
+    available: [
+      { name: 'model', options: ['m1', 'm2'] },
+      { name: 'reasoning_effort', options: ['low', 'xhigh'] },
+      { name: 'other', options: ['unrelated'] },
+    ],
+    current: { model: 'm1', reasoning_effort: 'low' },
+  },
+  confirmation: {
+    available: [{ name: 'mode', options: ['ask', 'approve', 'deny'] }],
+    current: { mode: 'approve' },
+  },
+}
+
+test('only live advertised choices can be selected and only explicit overrides go on new tasks', async () => {
+  const { view, push, sent, snapshot, dispatch } = companion()
+  assert.equal(snapshot().menu.state, 'loading')
+  push('options', optionsEvent, '', 'other')
+  assert.equal(snapshot().menu.state, 'loading')
+  push('options', optionsEvent, '')
+  assert.equal(snapshot().menu.approval, 'ask')
+  assert.equal(snapshot().menu.model.value, 'm1')
+  assert.equal(snapshot().menu.effort.value, 'low')
+  assert.deepEqual(view.mem.options.payload(), { confirmation: { mode: 'ask' } })
+  dispatch({ kind: 'option', field: 'model', value: 'not-offered' })
+  dispatch({ kind: 'option', field: 'approval', value: 'approve' }, 'stale')
+  dispatch({ kind: 'option', field: 'approval', value: 'approve' }, view.target, 'other-window')
+  assert.equal(snapshot().menu.model.value, 'm1')
+  assert.equal(snapshot().menu.approval, 'ask')
+  dispatch({ kind: 'option', field: 'model', value: 'm2' })
+  dispatch({ kind: 'option', field: 'reasoning_effort', value: 'xhigh' })
+  dispatch({ kind: 'option', field: 'approval', value: 'deny' })
+  assert.deepEqual(
+    sent.map((m) => m.op),
+    ['watch', 'options'],
+  )
+  dispatch({ kind: 'send', serial: 1, text: 'first' })
+  dispatch({ kind: 'option', field: 'approval', value: 'approve' })
+  await tick()
+  assert.deepEqual(sent.at(-1)?.options, {
+    confirmation: { mode: 'deny' },
+    model: { model: 'm2', reasoning_effort: 'xhigh' },
+  })
+  const request = String(sent.at(-1)?.request)
+  push('input_admitted', {}, 'task', 'w1', request)
+  dispatch({ kind: 'send', serial: 2, text: 'steer' })
+  await tick()
+  assert.equal(sent.at(-1)?.run, 'task')
+  assert.equal('options' in sent.at(-1)!, false)
+  push('run_finished', { status: 'completed' })
+  deliverSpeech(view, view.target, 'voice', true)
+  await tick()
+  assert.deepEqual(sent.at(-1)?.options, {
+    confirmation: { mode: 'approve' },
+    model: { model: 'm2', reasoning_effort: 'xhigh' },
+  })
+})
+
+test('unavailable capabilities are disabled and invalid options refresh once without resending', async () => {
+  const { view, push, sent, dispatch, snapshot } = companion()
+  push('options', optionsEvent, '')
+  dispatch({ kind: 'option', field: 'model', value: 'm2' })
+  dispatch({ kind: 'option', field: 'approval', value: 'approve' })
+  view.submit('recoverable', view.target)
+  await tick()
+  push(
+    'input_rejected',
+    { request_id: sent.at(-1)?.request, code: 'invalid_options', message: 'invalid options' },
+    '',
+  )
+  assert.equal(sent.at(-1)?.op, 'options')
+  assert.equal(snapshot().menu.state, 'loading')
+  assert.equal(snapshot().unsettled[0].text, 'recoverable')
+  assert.equal(snapshot().unsettled[0].status, 'rejected')
+  view.receive({ type: 'error', session: 'desk', request: { operation: 'options' } })
+  assert.equal(snapshot().menu.state, 'failed')
+  dispatch({ kind: 'refreshOptions' })
+  push(
+    'options',
+    {
+      model: {
+        current: { model: 'fixed' },
+        available: [undefined, { name: 'model', options: [null, {}, 0, ''] }],
+      },
+      confirmation: { available: [{ name: 'mode', options: ['deny', 'unknown'] }] },
+    },
+    '',
+  )
+  assert.deepEqual(snapshot().menu.model, { value: 'fixed', values: [] })
+  assert.deepEqual(snapshot().menu.effort.values, [])
+  assert.equal(snapshot().menu.approval, 'ask')
+  assert.deepEqual(snapshot().menu.modes, ['ask', 'deny'])
+  assert.equal(view.choose({ field: 'approval', value: 'approve' }), false)
+  assert.deepEqual(view.mem.options.payload(), { confirmation: { mode: 'ask' } })
+  assert.equal(sent.filter((x) => x.op === 'input').length, 1)
+})
+
+test('a new subscription waits for a fresh catalog and a replacement worker starts at ask', () => {
+  const { view, push, subscribed } = desk()
+  push('options', optionsEvent, '')
+  view.choose({ field: 'approval', value: 'approve' })
+  view.choose({ field: 'model', value: 'm2' })
+  view.detach()
+  view.attach()
+  view.receive({
+    ...subscribed,
+    transcript: [
+      {
+        session_id: 'desk',
+        worker_id: 'w1',
+        run_id: '',
+        request_id: '',
+        event: 'options',
+        data: optionsEvent,
+        hub_sequence: 1,
+      },
+    ],
+  })
+  assert.equal(view.action, 'blocked')
+  assert.equal(view.mem.options.menu.state, 'loading')
+  push('options', optionsEvent, '')
+  assert.equal(view.mem.options.menu.approval, 'approve')
+  assert.equal(view.mem.options.menu.model.value, 'm2')
+  const session = { ...view.session, identity: { state: 'live', worker_id: 'w2' } }
+  view.detach()
+  const second = new Conversation(session, view.meta, view.mem, async () => {})
+  second.attach()
+  second.receive({ ...subscribed, session })
+  second.receive({
+    type: 'event',
+    session: 'desk',
+    envelope: {
+      session_id: 'desk',
+      worker_id: 'w2',
+      run_id: '',
+      request_id: '',
+      event: 'options',
+      data: optionsEvent,
+      hub_sequence: 1,
+    },
+  })
+  assert.equal(second.mem.options.menu.model.value, 'm1')
+  assert.equal(second.mem.options.menu.approval, 'ask')
 })

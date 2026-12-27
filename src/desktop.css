@@ -89,8 +89,95 @@ header {
 .chat .composer {
   flex: none;
   margin: 6px 11px 11px;
+  flex-direction: column;
+  align-items: stretch;
   gap: 5px;
   padding: 8px;
+}
+.composer-line,
+.turn-options {
+  display: flex;
+  align-items: flex-end;
+  gap: 5px;
+  min-width: 0;
+}
+.turn-options {
+  align-items: center;
+  color: var(--muted);
+  font-size: 12px;
+  gap: 3px;
+}
+.next-turn {
+  white-space: nowrap;
+  font-size: 11px;
+  margin-inline: 3px;
+}
+.turn-choice {
+  display: flex;
+  position: relative;
+  align-items: center;
+  min-width: 0;
+  border-radius: 6px;
+}
+.turn-model {
+  flex: 1;
+}
+.turn-reasoning_effort {
+  max-width: 100px;
+}
+.turn-approval {
+  flex: none;
+}
+.turn-choice svg {
+  width: 14px;
+  height: 14px;
+  pointer-events: none;
+  position: absolute;
+  left: 5px;
+}
+.turn-choice svg:last-child {
+  left: auto;
+  right: 4px;
+  width: 12px;
+}
+.chat .turn-choice select {
+  appearance: none;
+  background: transparent;
+  border: none;
+  font-size: 12px;
+  height: 28px;
+  color: inherit;
+  text-overflow: ellipsis;
+  padding: 0 19px 0 24px;
+}
+.chat .turn-choice select:disabled {
+  padding-right: 4px;
+  cursor: default;
+}
+.turn-choice:has(select:enabled):hover {
+  background: var(--wash);
+}
+.turn-choice.automatic {
+  color: #af421e;
+  background: #fff3e9;
+}
+[data-mode='dark'] .turn-choice.automatic {
+  color: #ffbc9b;
+  background: #482c23;
+}
+.chat .composer button.retry-options {
+  width: 24px;
+  height: 26px;
+  color: var(--muted);
+  background: var(--wash);
+}
+@media (max-width: 390px) {
+  .turn-model svg:first-child {
+    display: none;
+  }
+  .chat .turn-model select {
+    padding-left: 4px;
+  }
 }
 .chat .composer textarea {
   padding: 4px;

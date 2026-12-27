@@ -11,16 +11,16 @@ export function useConversation(meta: Meta | undefined, session: Session | undef
   const cache = useRef(new Map<string, Memory>())
   const id =
     session && meta
-      ? JSON.stringify([
-          meta.transcript_epoch ?? meta.listen_port,
-          session.session_id,
-          session.created_at,
-        ])
+      ? JSON.stringify([meta.listen_port, meta.transcript_epoch, session.session_id, session.created_at])
       : ''
   const worker = session?.identity?.worker_id
   const view = useMemo(() => {
     if (!meta || !session) return undefined
-    if (!cache.current.has(id)) cache.current.set(id, memory())
+    if (!cache.current.has(id))
+      cache.current.set(
+        id,
+        memory(session.created_at && meta.listen_port && meta.transcript_epoch ? id : undefined),
+      )
     return new Conversation(session, meta, cache.current.get(id)!, call)
   }, [meta, id, worker, session?.connected])
   if (view && session) view.session = session

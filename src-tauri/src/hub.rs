@@ -105,17 +105,60 @@ fn check_target(s: &Value, worker: &str, run: Option<&str>) -> Result<(), String
     Ok(())
 }
 
+#[derive(Clone, Copy, Default, Deserialize, serde::Serialize)]
+#[serde(rename_all = "lowercase")]
+enum ApprovalMode {
+    #[default]
+    Ask,
+    Approve,
+    Deny,
+}
+
+#[derive(Default, Deserialize, serde::Serialize)]
+#[serde(deny_unknown_fields)]
+struct Confirmation {
+    mode: ApprovalMode,
+}
+
+#[derive(Deserialize, serde::Serialize)]
+#[serde(deny_unknown_fields)]
+struct ModelSelection {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    model: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    reasoning_effort: Option<String>,
+}
+
+#[derive(Default, Deserialize, serde::Serialize)]
+#[serde(deny_unknown_fields)]
+struct TurnOptions {
+    #[serde(default)]
+    confirmation: Confirmation,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    model: Option<ModelSelection>,
+}
+
+#[derive(Deserialize)]
+pub struct PromptInput {
+    session: String,
+    worker: String,
+    request: String,
+    text: String,
+    run: Option<String>,
+    options: Option<TurnOptions>,
+}
+
 // Hub acceptance only confirms forwarding. The Worker settles the request in a separate event.
-fn submission(
-    s: &Value,
-    worker: &str,
-    session: &str,
-    run: Option<&str>,
-    request: &str,
-    text: &str,
-    steer: bool,
-) -> Reply {
-    check_target(s, worker, run)?;
+fn submission(s: &Value, input: &PromptInput, steer: bool) -> Reply {
+    let PromptInput {
+        session,
+        worker,
+        request,
+        text,
+        run,
+        options,
+    } = input;
+    check_target(s, worker, run.as_deref())?;
     if text.trim().is_empty() || text.len() > 250 * 1024 {
         return Err("消息不能为空，且不能超过 250 KiB".into());
     }
@@ -128,6 +171,11 @@ fn submission(
         msg["type"] = json!("signal");
         msg["operation"] = json!("steer");
         msg["run_id"] = json!(run);
+    } else {
+        // Only an input starting a new run may carry model or tool authority.
+        msg["options"] = options
+            .as_ref()
+            .map_or_else(|| json!(TurnOptions::default()), |o| json!(o));
     }
     if serde_json::to_vec(&msg).map_err(|e| e.to_string())?.len() > 256 * 1024 {
         return Err("本条消息超出协议上限，请分段发送".into());
@@ -407,13 +455,11 @@ pub enum Action {
         step: u32,
         cursor: Option<Cursor>,
     },
-    Input {
+    Options {
         session: String,
         worker: String,
-        request: String,
-        text: String,
-        run: Option<String>,
     },
+    Input(PromptInput),
     Cancel {
         session: String,
         worker: String,
@@ -634,24 +680,15 @@ impl Connection {
                 }
                 self.ws(msg).await
             }
-            Input {
-                session,
-                worker,
-                request,
-                text,
-                run,
-            } => {
+            Options { session, worker } => {
                 let s = self.session(&session).await?;
-                let msg = submission(
-                    &s,
-                    &worker,
-                    &session,
-                    run.as_deref(),
-                    &request,
-                    &text,
-                    self.steer,
-                )?;
-                self.ws(msg).await
+                check_target(&s, &worker, None)?;
+                self.ws(json!({"v":1,"type":"signal","session":session,"operation":"options"}))
+                    .await
+            }
+            Input(input) => {
+                let s = self.session(&input.session).await?;
+                self.ws(submission(&s, &input, self.steer)?).await
             }
             Cancel {
                 session,
@@ -759,22 +796,52 @@ pub async fn hub_call(window: tauri::WebviewWindow, hub: State<'_, Hub>, action:
 #[cfg(test)]
 mod tests {
     use super::*;
+    fn sample(worker: &str, run: Option<&str>) -> PromptInput {
+        serde_json::from_value(json!({"session":"desk","worker":worker,"request":"follow","text":"追加","run":run,
+            "options":{"confirmation":{"mode":"approve"},"model":{"model":"deepseek-v4-pro","reasoning_effort":"max"}}})).unwrap()
+    }
+    #[test]
+    fn options_on_new_inputs_only() {
+        let s = json!({"connected":true,"identity":{"state":"live","worker_id":"w"}});
+        let mut input = sample("w", None);
+        let msg = submission(&s, &input, false).unwrap();
+        assert_eq!(
+            msg["options"],
+            json!({"model":{"model":"deepseek-v4-pro","reasoning_effort":"max"},"confirmation":{"mode":"approve"}})
+        );
+        input.options = None;
+        assert_eq!(
+            submission(&s, &input, false).unwrap()["options"],
+            json!({"confirmation":{"mode":"ask"}})
+        );
+        for options in [
+            json!({"confirmation":{"mode":"always"}}),
+            json!({"model":{"plugin":"x"}}),
+            json!({"tools":{}}),
+        ] {
+            assert!(serde_json::from_value::<Action>(json!({"op":"input","session":"desk","worker":"w","request":"id","text":"msg","options":options})).is_err());
+        }
+        assert!(
+            serde_json::from_value::<Action>(json!({"op":"options","session":"desk","worker":"w"}))
+                .is_ok()
+        );
+    }
     #[test]
     fn steering_requires_both_capabilities_and_the_same_live_run() {
         let mut session = json!({"connected":true,"identity":{"state":"live","worker_id":"w"},"last_run_id":"r","worker_capabilities":["steer","future-feature"]});
-        let msg = submission(&session, "w", "desk", Some("r"), "follow", "追加", true).unwrap();
+        let msg = submission(&session, &sample("w", Some("r")), true).unwrap();
         assert_eq!(msg["operation"], "steer");
         assert_eq!(msg["type"], "signal");
         assert_eq!(msg["run_id"], "r");
         assert_eq!(msg["request_id"], "follow");
         assert!(msg.get("options").is_none());
         for (worker, run, cap) in [("x", "r", true), ("w", "new", true), ("w", "r", false)] {
-            assert!(submission(&session, worker, "desk", Some(run), "id", "text", cap).is_err());
+            assert!(submission(&session, &sample(worker, Some(run)), cap).is_err());
         }
         session["worker_capabilities"] = json!([]);
-        assert!(submission(&session, "w", "desk", Some("r"), "id", "text", true).is_err());
+        assert!(submission(&session, &sample("w", Some("r")), true).is_err());
         assert_eq!(
-            submission(&session, "w", "desk", None, "id", "text", false).unwrap()["type"],
+            submission(&session, &sample("w", None), false).unwrap()["type"],
             "input"
         );
     }

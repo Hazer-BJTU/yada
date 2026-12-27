@@ -2,6 +2,7 @@ import type { ConfirmationPrompt, OperatorQuestion } from '@hazer-bjtu/simplex-h
 import type { Frame, Meta, Session } from './api.ts'
 import { History, parts } from './history.ts'
 import type { Line } from './history.ts'
+import { TurnOptions, type Choice } from './turnOptions.ts'
 
 export type Envelope = NonNullable<Frame['envelope']>
 type Transport = (op: string, fields: Record<string, unknown>) => Promise<void>
@@ -31,8 +32,20 @@ export type Delivery = {
   reason?: string
 }
 export type Tool = { name: string; id: string; args: unknown; result?: string }
-export type Memory = { draft: string; deliveries: Delivery[]; lines: Line[]; tools: Tool[] }
-export const memory = (): Memory => ({ draft: '', deliveries: [], lines: [], tools: [] })
+export type Memory = {
+  draft: string
+  deliveries: Delivery[]
+  lines: Line[]
+  tools: Tool[]
+  options: TurnOptions
+}
+export const memory = (scope?: string): Memory => ({
+  draft: '',
+  deliveries: [],
+  lines: [],
+  tools: [],
+  options: new TurnOptions(scope),
+})
 const outstanding = (job: Delivery) => ['sending', 'forwarded', 'pending'].includes(job.status)
 const token = () => crypto.randomUUID()
 
@@ -51,6 +64,7 @@ export class Conversation {
   historyLimit = 50
   cursor = 0
   private watchId = ''
+  private optionsTimer?: number
   private history?: { id: string; buf: History; attempt: number }
   private outgoing = Promise.resolve()
   private pendingAction = new Set<string>()
@@ -108,6 +122,7 @@ export class Conversation {
     )
       return 'blocked'
     if (this.mem.deliveries.some((d) => !d.run && outstanding(d))) return 'blocked'
+    if (!this.run && this.mem.options.waiting) return 'blocked'
     return this.run ? (this.canSteer ? 'steer' : 'blocked') : 'input'
   }
   get status() {
@@ -122,6 +137,7 @@ export class Conversation {
         : this.mem.tools.some((t) => t.id.startsWith(this.run + '/') && t.result === undefined)
           ? '执行中…'
           : '思考中…'
+    if (this.mem.options.waiting) return '正在同步选项…'
     return this.action === 'blocked' ? '正在受理…' : ''
   }
   setDraft(text: string) {
@@ -141,15 +157,18 @@ export class Conversation {
   }
   attach() {
     this.attached = true
+    this.mem.options.begin(this.worker)
     if (this.session.connected && this.worker) this.watch()
   }
   detach() {
+    clearTimeout(this.optionsTimer)
     this.attached = false
     this.ready = false
     this.history = undefined
     this.unknown()
   }
   watch(since = 0) {
+    clearTimeout(this.optionsTimer)
     this.ready = false
     this.history = undefined
     this.watchId = token()
@@ -164,6 +183,32 @@ export class Conversation {
     void this.send('watch', { session: this.id, request, since }).catch((e) => {
       if (this.watchId === request) this.report(e)
     })
+  }
+  requestOptions(reset = false) {
+    if (!this.attached || !this.ready || !this.worker || !this.session.connected) return
+    clearTimeout(this.optionsTimer)
+    this.mem.options.begin(this.worker, reset)
+    const watch = this.watchId
+    const unavailable = () => {
+      if (this.attached && this.watchId === watch && this.mem.options.state === 'loading') {
+        this.mem.options.state = 'failed'
+        this.notify()
+      }
+    }
+    if (typeof window !== 'undefined') this.optionsTimer = window.setTimeout(unavailable, 8000)
+    void this.send('options', { session: this.id, worker: this.worker }).catch(unavailable)
+    this.notify()
+  }
+  choose(choice: Choice) {
+    if (
+      !this.attached ||
+      !this.ready ||
+      this.session.identity?.worker_id !== this.worker ||
+      !this.mem.options.choose(choice)
+    )
+      return false
+    this.notify()
+    return true
   }
   private append(row: Line) {
     if (row.text || row.tools) this.mem.lines.push(row)
@@ -181,6 +226,7 @@ export class Conversation {
     }
     const run = this.run,
       request = token()
+    const options = run ? undefined : this.mem.options.payload()
     const job: Delivery = { request, worker: this.worker, run, text, status: 'sending' }
     this.mem.deliveries.push(job)
     this.mem.draft = ''
@@ -196,6 +242,7 @@ export class Conversation {
           request,
           text,
           run: run || undefined,
+          ...(options && { options }),
         })
       })
       .catch((e) => {
@@ -396,6 +443,13 @@ export class Conversation {
     }
     if (env.worker_id !== this.worker) return
     const data = env.data ?? {}
+    if (env.event === 'options') {
+      if (!replay) {
+        clearTimeout(this.optionsTimer)
+        this.mem.options.update(data)
+      }
+      return
+    }
     const root = this.mem.deliveries.find(
       (j) =>
         j.worker === this.worker &&
@@ -411,6 +465,10 @@ export class Conversation {
       if (root && root.status !== 'committed') {
         root.status = 'rejected'
         root.reason = data.message
+      }
+      if (!replay && data.code === 'invalid_options') {
+        this.requestOptions(true)
+        this.error = '运行选项已失效，已重新请求可用选项。请核对后再发送。'
       }
       return
     }
@@ -530,6 +588,7 @@ export class Conversation {
         this.ready = true
         this.cursor = Math.max(this.cursor, frame.latest ?? 0)
         this.warning = ''
+        this.requestOptions()
         this.loadHistory()
       }
     } else if (frame.type === 'event' && frame.envelope) {
@@ -546,6 +605,14 @@ export class Conversation {
     } else if (frame.type === 'plan') {
       this.plan = frame.plan?.markdown ?? ''
     } else if (frame.type === 'accepted' || frame.type === 'error') {
+      if (frame.request?.operation === 'options') {
+        if (frame.type === 'error' && this.mem.options.state === 'loading') {
+          clearTimeout(this.optionsTimer)
+          this.mem.options.state = 'failed'
+          this.notify()
+        }
+        return
+      }
       const id = frame.request_id ?? frame.request?.request_id
       const job = this.mem.deliveries.find((j) => j.request === id && j.worker === this.worker)
       if (job && ['sending', 'forwarded'].includes(job.status)) {

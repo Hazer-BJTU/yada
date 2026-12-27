@@ -1,8 +1,11 @@
 import type { Session } from './api.ts'
 import type { Conversation } from './conversation.ts'
 import type { Dictation } from './voice.ts'
+import type { Choice } from './turnOptions.ts'
 
 export type ChatCommand =
+  | ({ kind: 'option' } & Choice)
+  | { kind: 'refreshOptions' }
   | { kind: 'draft' | 'send'; serial: number; text: string }
   | { kind: 'mic' | 'cancelVoice' | 'cancel' | 'older' | 'clearError' }
   | { kind: 'dismiss'; request: string }
@@ -57,6 +60,7 @@ export function chatSnapshot(
     ...children.flatMap((c) => c.prompts.map((p) => p.confirmation_id)),
     ...questions.map((q) => q.question_id),
   ].filter((key) => view.busy(key))
+  const menu = mem.options.menu
   return {
     ...editor,
     choices,
@@ -79,7 +83,8 @@ export function chatSnapshot(
     children,
     busy,
     connected: session.connected,
-    model: session.spec.model || session.spec.workerConfig,
+    model: menu.model.value || session.spec.model || session.spec.workerConfig,
+    menu,
     draft: mem.draft,
     lines: mem.lines,
     tools: mem.tools,
@@ -120,6 +125,11 @@ export function handleChat(
     return
   }
   if (event.target !== view.target) return
+  if (cmd.kind === 'option') {
+    if (!view.choose(cmd)) view.notify()
+    return
+  }
+  if (cmd.kind === 'refreshOptions') return view.requestOptions()
   if (cmd.kind === 'cancel') return view.cancel()
   if (cmd.kind === 'answer') {
     const q = view.questions.find((q) => q.question_id === cmd.id)
