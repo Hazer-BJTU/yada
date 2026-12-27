@@ -2,27 +2,68 @@ import { Channel, invoke } from '@tauri-apps/api/core'
 import { Transcript, type Segment } from './transcript'
 import type { Speech } from './voice'
 
-export type EngineInfo = {
-  models: boolean
-  cuda: boolean
-  preparing: boolean
-  device?: 'cpu' | 'cuda'
-  bytes?: number
-  note?: string
+export const asrDefaults = {
+  stream: '',
+  sense: '',
+  vad: '',
+  modelDir: '',
+  cpuDir: '',
+  cudaDir: '',
+  cudaEnv: '',
 }
-export const engineInfo = () => invoke<EngineInfo>('asr_info')
-export function configureSpeech(options: Speech) {
-  return invoke<void>('asr_configure', {
+export type AsrOptions = typeof asrDefaults
+export type ModelInfo = {
+  id: string
+  kind: 'stream' | 'sense' | 'vad'
+  title: string
+  size: number
+  url: string
+  path?: string
+}
+export type EngineStatus = {
+  device: 'cpu' | 'cuda'
+  bytes: number
+  note: string
+  sherpa: string
+  onnx: string
+}
+export type EngineInfo = {
+  helper: boolean
+  ready: boolean
+  catalog: ModelInfo[]
+  modelDir: string
+  fallback: boolean
+  cpu?: string
+  cuda?: string
+  venv?: string
+  profile?: string
+  cpuError?: string
+  cudaError?: string
+  envError?: string
+  preparing: boolean
+  running?: EngineStatus
+}
+export const engineInfo = (options: AsrOptions) => invoke<EngineInfo>('asr_info', { options })
+export function configureSpeech(options: Speech, probe = false) {
+  return invoke<EngineStatus | null>('asr_configure', {
     mode: options.mode === 'sherpa' ? options.device : 'off',
     language: options.language,
+    options: options.asr,
+    probe,
   })
 }
 export type InstallProgress = { percent: number; unpacking: boolean }
-export function installSpeech(cuda: boolean, update: (value: InstallProgress) => void) {
+export function installSpeech(
+  options: AsrOptions,
+  id: string,
+  source: string | null,
+  update: (value: InstallProgress) => void,
+) {
   const progress = new Channel<InstallProgress>()
   progress.onmessage = update
-  return invoke<void>('asr_install', { cuda, progress })
+  return invoke<void>('asr_install', { options, id, source, progress })
 }
+export const cancelInstall = () => invoke<void>('asr_cancel_install')
 
 type Recognition = Segment | { kind: 'done'; reconfigure?: boolean } | { kind: 'error'; text: string }
 export type Capture = { finish: () => void; cancel: () => void }

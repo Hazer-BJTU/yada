@@ -9,7 +9,7 @@
   },
   "scripts": {
     "dev": "tauri dev",
-    "dev:web": "npm run asr:prepare && vite",
+    "dev:web": "npm run asr:prepare -- --debug && vite",
     "build": "tauri build --no-bundle",
     "build:no-whale": "tauri build --no-bundle --config src-tauri/no-whale.json",
     "build:web": "npm run asr:prepare && tsc --noEmit && vite build",

@@ -10,12 +10,6 @@ for (const whale of [true, false]) {
     assert.deepEqual(plan.files, [
       whale ? 'yada.exe' : 'yada-no-whale.exe',
       'asr/yada-asr.exe',
-      'asr/sherpa-onnx-c-api.dll',
-      'asr/onnxruntime.dll',
-      'asr/onnxruntime_providers_shared.dll',
-      'asr/sherpa-onnx.txt',
-      'asr/onnxruntime.txt',
-      'asr/ort-notices.txt',
       ...(whale ? ['WHALE-CREDITS.txt'] : []),
     ])
     assert.equal(plan.base.endsWith('-no-whale'), !whale)

@@ -1,9 +1,10 @@
 pub mod assets;
+mod environment;
+use environment::{Options, Paths};
 
 use serde_json::{Value, json};
 use std::{
-    fs,
-    path::{Path, PathBuf},
+    path::PathBuf,
     process::Stdio,
     sync::{
         Arc, Mutex as SyncMutex,
@@ -11,7 +12,7 @@ use std::{
     },
     time::Duration,
 };
-use tauri::{Manager, State, WebviewWindow, ipc::Channel};
+use tauri::{State, WebviewWindow, ipc::Channel};
 use tokio::{
     io::{AsyncBufReadExt, AsyncWriteExt, BufReader},
     process::{Child, Command},
@@ -35,28 +36,14 @@ struct Worker {
     sink: Sink,
     bytes: Arc<AtomicU64>,
     device: String,
-    language: String,
-    requested_cuda: bool,
+    request: Request,
+    versions: Value,
     note: String,
 }
 #[derive(Default)]
 pub struct Speech {
     worker: Mutex<Option<Worker>>,
-    install: Mutex<()>,
-}
-
-fn directory_override(
-    name: &str,
-    value: Option<std::ffi::OsString>,
-) -> Result<Option<PathBuf>, String> {
-    let Some(value) = value.filter(|s| !s.is_empty()) else {
-        return Ok(None);
-    };
-    let dir = PathBuf::from(value);
-    if !dir.is_absolute() {
-        return Err(format!("{name} 需要绝对路径"));
-    }
-    Ok(Some(dir))
+    install: SyncMutex<Option<tokio::sync::watch::Sender<bool>>>,
 }
 
 fn main_only(window: &WebviewWindow) -> Result<(), String> {
@@ -66,69 +53,61 @@ fn main_only(window: &WebviewWindow) -> Result<(), String> {
     Ok(())
 }
 
-fn root(window: &WebviewWindow) -> Result<PathBuf, String> {
-    main_only(window)?;
-    if let Some(home) = directory_override("YADA_ASR_HOME", std::env::var_os("YADA_ASR_HOME"))? {
-        return Ok(home);
+#[derive(Clone, PartialEq, Eq)]
+struct Request {
+    mode: String,
+    language: String,
+    options: Options,
+}
+impl Worker {
+    fn status(&self) -> Value {
+        json!({
+            "device": self.device,
+            "bytes": self.bytes.load(Ordering::Relaxed),
+            "note": self.note,
+            "sherpa": self.versions["sherpa"],
+            "onnx": self.versions["onnx"]
+        })
     }
-    Ok(window
-        .path()
-        .app_local_data_dir()
-        .map_err(|e| e.to_string())?
-        .join("speech"))
 }
 
 #[tauri::command]
-pub fn asr_info(window: WebviewWindow, speech: State<'_, Speech>) -> Result<Value, String> {
-    let dir = root(&window)?;
-    let lock = speech.worker.try_lock().ok();
-    let worker = lock.as_ref().and_then(|w| w.as_ref());
-    Ok(
-        json!({"models":assets::installed(&dir,false),"cuda":assets::installed(&dir,true),
-        "preparing":lock.is_none(),"device":worker.map(|w|&w.device),
-        "bytes":worker.map(|w|w.bytes.load(Ordering::Relaxed)),"note":worker.map(|w|&w.note)}),
-    )
-}
-
-fn cpu_executable(dir: &Path) -> Result<PathBuf, String> {
-    for file in [
-        "yada-asr.exe",
-        "sherpa-onnx-c-api.dll",
-        "onnxruntime.dll",
-        "onnxruntime_providers_shared.dll",
-    ] {
-        if !dir.join(file).is_file() {
-            return Err(format!("语音运行库目录 {} 缺少 {file}", dir.display()));
-        }
-    }
-    Ok(dir.join("yada-asr.exe"))
-}
-
-fn executable(root: &Path, cuda: bool) -> Result<PathBuf, String> {
-    // Keep a custom CPU runtime read-only and separate from the CUDA directory.
-    if !cuda
-        && let Some(dir) =
-            directory_override("YADA_ASR_CPU_DIR", std::env::var_os("YADA_ASR_CPU_DIR"))?
-    {
-        return cpu_executable(&dir);
-    }
-    let cpu = std::env::current_exe()
-        .map_err(|e| e.to_string())?
-        .with_file_name("asr")
-        .join("yada-asr.exe");
-    if !cpu.is_file() {
-        return Err("缺少 asr/yada-asr.exe，请使用完整的应用目录".into());
-    }
-    if !cuda {
-        return Ok(cpu);
-    }
-    // Windows loads dependencies from the executable's directory first.
-    let gpu = root.join(assets::CUDA).join("yada-asr.exe");
-    let bin = fs::read(cpu).map_err(|e| e.to_string())?;
-    if fs::read(&gpu).ok().as_ref() != Some(&bin) {
-        fs::write(&gpu, bin).map_err(|e| e.to_string())?;
-    }
-    Ok(gpu)
+pub fn asr_info(
+    window: WebviewWindow,
+    speech: State<'_, Speech>,
+    options: Options,
+) -> Result<Value, String> {
+    main_only(&window)?;
+    let paths = Paths::new(&window, &options)?;
+    let cpu = paths.libraries(&options, false);
+    let cuda = paths.libraries(&options, true);
+    let venv = paths.environment(&options, cuda.as_deref().ok());
+    let profile = venv
+        .as_ref()
+        .ok()
+        .and_then(|v| v.as_deref())
+        .map(environment::environment_summary);
+    let mut lock = speech.worker.try_lock().ok();
+    let running = lock
+        .as_mut()
+        .and_then(|l| l.as_mut())
+        .and_then(|w| matches!(w.child.try_wait(), Ok(None)).then(|| w.status()));
+    Ok(json!({
+        "catalog": assets::catalog(&paths),
+        "modelDir": paths.models,
+        "fallback": paths.fallback,
+        "helper": paths.helper().is_file(),
+        "ready": assets::selected(&paths,&options).is_ok(),
+        "cpu": cpu.as_ref().ok(),
+        "cuda": cuda.as_ref().ok(),
+        "venv": venv.as_ref().ok().and_then(|v| v.as_ref()),
+        "cpuError": cpu.err(),
+        "cudaError": cuda.err(),
+        "envError": venv.err(),
+        "profile": profile,
+        "preparing": lock.is_none(),
+        "running": running
+    }))
 }
 
 fn deliver(sink: &Sink, event: Value) {
@@ -145,17 +124,26 @@ fn deliver(sink: &Sink, event: Value) {
 }
 
 async fn launch(
-    root: &Path,
-    language: &str,
+    paths: &Paths,
+    request: &Request,
+    models: &[PathBuf; 3],
+    lib: PathBuf,
     cuda: bool,
-    requested_cuda: bool,
     note: String,
 ) -> Result<Worker, String> {
     let device = if cuda { "cuda" } else { "cpu" };
-    let mut child = Command::new(executable(root, cuda)?)
+    let dirs = if cuda {
+        paths.dll_dirs(&request.options, &lib)?
+    } else {
+        Vec::new()
+    };
+    let mut child = Command::new(paths.helper())
         .arg(device)
-        .arg(language)
-        .current_dir(root.join(assets::MODELS))
+        .arg(&request.language)
+        .arg(&lib)
+        .args(models)
+        .args(dirs)
+        .current_dir(&paths.app)
         .env("CUDA_MODULE_LOADING", "LAZY")
         .creation_flags(0x08000000)
         .kill_on_drop(true)
@@ -171,8 +159,13 @@ async fn launch(
         .ok()
         .flatten()
         .and_then(|s| serde_json::from_str::<Value>(&s).ok())
-        .filter(|v| v["kind"] == "ready")
-        .ok_or("无法加载模型或识别运行库")?;
+        .ok_or("识别器未能启动，请检查模型、运行库及其版本")?;
+    if ready["kind"] != "ready" {
+        return Err(ready["text"]
+            .as_str()
+            .unwrap_or("识别器启动失败")
+            .to_owned());
+    }
     let bytes = ready["bytes"].as_u64().unwrap_or_default();
     if cuda && !within_budget(bytes) {
         return Err(if bytes == 0 {
@@ -187,8 +180,8 @@ async fn launch(
         sink: Default::default(),
         bytes: usage.clone(),
         device: device.into(),
-        language: language.into(),
-        requested_cuda,
+        request: request.clone(),
+        versions: ready,
         note,
     };
     let sink = worker.sink.clone();
@@ -219,59 +212,98 @@ async fn launch(
     Ok(worker)
 }
 
+async fn start(paths: &Paths, request: &Request, over: bool) -> Result<Worker, String> {
+    let opts = &request.options;
+    let models = assets::selected(paths, opts)?;
+    if !paths.helper().is_file() {
+        return Err("应用目录缺少 asr/yada-asr.exe".into());
+    }
+    let gpu = paths.libraries(opts, true);
+    let mut note = String::new();
+    if request.mode == "auto" {
+        if over {
+            note = "显存超出预算，已回退到 CPU".into();
+        } else if let Ok(lib) = &gpu {
+            match launch(paths, request, &models, lib.clone(), true, String::new()).await {
+                Ok(w) => return Ok(w),
+                Err(err) => note = format!("{err}，已回退到 CPU"),
+            }
+        } else if !opts.cuda_dir.is_empty() || std::env::var_os("YADA_ASR_CUDA_DIR").is_some() {
+            note = format!("{}，已回退到 CPU", gpu.as_ref().unwrap_err());
+        }
+    }
+    // The CUDA build also supports the CPU execution provider.
+    let lib = paths.libraries(opts, false).or_else(|e| {
+        if opts.cpu_dir.is_empty() && std::env::var_os("YADA_ASR_CPU_DIR").is_none() {
+            gpu.map_err(|_| e)
+        } else {
+            Err(e)
+        }
+    })?;
+    launch(paths, request, &models, lib, false, note).await
+}
+
 #[tauri::command]
 pub async fn asr_configure(
     window: WebviewWindow,
     speech: State<'_, Speech>,
     mode: String,
     language: String,
-) -> Result<(), String> {
+    options: Options,
+    probe: Option<bool>,
+) -> Result<Value, String> {
+    main_only(&window)?;
     if mode == "off" {
-        main_only(&window)?;
         *speech.worker.lock().await = None;
-        return Ok(());
+        return Ok(Value::Null);
     }
-    let root = root(&window)?;
-    let mut lock = speech.worker.lock().await;
     if !matches!(mode.as_str(), "cpu" | "auto")
         || !matches!(language.as_str(), "auto" | "zh" | "en" | "ko" | "ja")
     {
         return Err("无效的语音设置".into());
     }
-    if !assets::installed(&root, false) {
-        return Err("请先在桌面偏好中安装语音模型".into());
-    }
-    let cuda = mode == "auto" && assets::installed(&root, true);
-    let over = lock
-        .as_ref()
-        .is_some_and(|w| w.device == "cuda" && !within_budget(w.bytes.load(Ordering::Relaxed)));
-    if !over
-        && let Some(worker) = lock.as_mut()
-        && worker.requested_cuda == cuda
-        && worker.language == language
-        && matches!(worker.child.try_wait(), Ok(None))
-    {
-        return Ok(());
-    }
-    *lock = None;
-    let mut note = if over && cuda {
-        "显存超出预算，已回退到 CPU".into()
-    } else {
-        String::new()
+    let paths = Paths::new(&window, &options)?;
+    let request = Request {
+        mode,
+        language,
+        options,
     };
-    if cuda && !over {
-        match launch(&root, &language, true, true, String::new()).await {
-            Ok(worker) => {
-                *lock = Some(worker);
-                return Ok(());
-            }
-            Err(e) => note = format!("{e}，已回退到 CPU"),
+    let mut lock = speech.worker.lock().await;
+    let probe = probe.unwrap_or(false);
+    if let Some(w) = lock.as_mut() {
+        if w.sink.lock().unwrap().is_some() {
+            return Err("请先结束当前听写".into());
+        }
+        if !probe
+            && w.request == request
+            && matches!(w.child.try_wait(), Ok(None))
+            && (w.device != "cuda" || within_budget(w.bytes.load(Ordering::Relaxed)))
+        {
+            return Ok(w.status());
         }
     }
-    *lock = Some(launch(&root, &language, false, cuda, note).await?);
-    Ok(())
+    let over = !probe
+        && lock.as_ref().is_some_and(|w| {
+            w.request == request
+                && w.device == "cuda"
+                && !within_budget(w.bytes.load(Ordering::Relaxed))
+        });
+    // Keep at most one CUDA context. A trial using unsaved settings must
+    // restore the previously active configuration, including after failure.
+    let previous = lock.take().map(|w| w.request);
+    let result = start(&paths, &request, over).await;
+    if probe && previous.as_ref() != Some(&request) {
+        let report = result.map(|worker| worker.status());
+        if let Some(old) = previous {
+            *lock = Some(start(&Paths::new(&window, &old.options)?, &old, false).await?);
+        }
+        return report;
+    }
+    let worker = result?;
+    let status = worker.status();
+    *lock = Some(worker);
+    Ok(status)
 }
-
 async fn write(worker: &mut Worker, msg: Value) -> Result<(), String> {
     let mut data = msg.to_string().into_bytes();
     data.push(b'\n');
@@ -293,7 +325,7 @@ pub async fn asr_start(
     id: String,
     events: Channel<Value>,
 ) -> Result<(), String> {
-    root(&window)?;
+    main_only(&window)?;
     if uuid::Uuid::parse_str(&id).is_err() {
         return Err("无效的录音编号".into());
     }
@@ -338,35 +370,6 @@ pub async fn asr_input(
 #[cfg(test)]
 mod tests {
     use super::*;
-    #[test]
-    fn speech_overrides_require_absolute_paths() {
-        for value in [None, Some("".into())] {
-            assert_eq!(directory_override("ASR", value).unwrap(), None);
-        }
-        assert!(directory_override("ASR", Some("..\\speech".into())).is_err());
-        let dir = std::env::temp_dir().join("语音 模型");
-        assert_eq!(
-            directory_override("ASR", Some(dir.clone().into_os_string())).unwrap(),
-            Some(dir)
-        );
-    }
-
-    #[test]
-    fn custom_cpu_runtime_requires_local_libraries() {
-        let root = tempfile::tempdir().unwrap();
-        let dir = root.path();
-        for name in [
-            "yada-asr.exe",
-            "sherpa-onnx-c-api.dll",
-            "onnxruntime.dll",
-            "onnxruntime_providers_shared.dll",
-        ] {
-            assert!(cpu_executable(dir).unwrap_err().contains(name));
-            fs::write(dir.join(name), b"test").unwrap();
-        }
-        assert_eq!(cpu_executable(dir).unwrap(), dir.join("yada-asr.exe"));
-    }
-
     #[test]
     fn require_measured_usage_and_headroom() {
         assert!(!within_budget(0));

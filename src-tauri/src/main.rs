@@ -25,6 +25,7 @@ fn main() {
             voice::transcribe,
             speech::asr_info,
             speech::assets::asr_install,
+            speech::assets::asr_cancel_install,
             speech::asr_configure,
             speech::asr_start,
             speech::asr_input,

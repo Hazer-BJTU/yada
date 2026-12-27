@@ -1,4 +1,5 @@
 //! Private, single-user pipe protocol. Audio and transcripts never go to disk.
+mod runtime;
 use base64::{Engine, engine::general_purpose::STANDARD};
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -6,6 +7,7 @@ use sherpa_onnx::{
     OfflineRecognizer, OfflineRecognizerConfig, OnlineRecognizer, OnlineRecognizerConfig,
     OnlineStream, SileroVadModelConfig, VadModelConfig, VoiceActivityDetector,
 };
+use std::path::{Path, PathBuf};
 use std::{
     io::{self, BufRead, Write},
     sync::mpsc::{SyncSender, sync_channel},
@@ -53,13 +55,25 @@ fn dedicated_bytes() -> Option<u64> {
     }
 }
 
-fn online_model(device: &str) -> OnlineRecognizer {
+fn online_model(device: &str, dir: &Path) -> OnlineRecognizer {
     let mut config = OnlineRecognizerConfig::default();
     let model = &mut config.model_config;
-    model.transducer.encoder = Some("stream/encoder-epoch-99-avg-1.onnx".into());
-    model.transducer.decoder = Some("stream/decoder-epoch-99-avg-1.onnx".into());
-    model.transducer.joiner = Some("stream/joiner-epoch-99-avg-1.onnx".into());
-    model.tokens = Some("stream/tokens.txt".into());
+    model.transducer.encoder = Some(
+        dir.join("encoder-epoch-99-avg-1.onnx")
+            .to_string_lossy()
+            .into_owned(),
+    );
+    model.transducer.decoder = Some(
+        dir.join("decoder-epoch-99-avg-1.onnx")
+            .to_string_lossy()
+            .into_owned(),
+    );
+    model.transducer.joiner = Some(
+        dir.join("joiner-epoch-99-avg-1.onnx")
+            .to_string_lossy()
+            .into_owned(),
+    );
+    model.tokens = Some(dir.join("tokens.txt").to_string_lossy().into_owned());
     model.provider = Some(device.into());
     model.num_threads = 2;
     config.decoding_method = Some("greedy_search".into());
@@ -72,10 +86,10 @@ fn online_model(device: &str) -> OnlineRecognizer {
     model
 }
 
-fn detector() -> VoiceActivityDetector {
+fn detector(vad: &Path) -> VoiceActivityDetector {
     let config = VadModelConfig {
         silero_vad: SileroVadModelConfig {
-            model: Some("silero_vad.onnx".into()),
+            model: Some(vad.to_string_lossy().into_owned()),
             threshold: 0.45,
             min_silence_duration: 0.6,
             min_speech_duration: 0.15,
@@ -99,13 +113,13 @@ enum Work {
     Finish(String),
 }
 
-fn refiner(language: String) -> SyncSender<Work> {
+fn refiner(language: String, dir: &Path) -> SyncSender<Work> {
     let mut config = OfflineRecognizerConfig::default();
     let model = &mut config.model_config;
-    model.sense_voice.model = Some("sense/model.int8.onnx".into());
+    model.sense_voice.model = Some(dir.join("model.int8.onnx").to_string_lossy().into_owned());
     model.sense_voice.language = Some(language);
     model.sense_voice.use_itn = true;
-    model.tokens = Some("sense/tokens.txt".into());
+    model.tokens = Some(dir.join("tokens.txt").to_string_lossy().into_owned());
     model.provider = Some("cpu".into());
     model.num_threads = 4;
     config.decoding_method = Some("greedy_search".into());
@@ -194,12 +208,27 @@ impl Recording {
 }
 
 fn main() {
-    let mut args = std::env::args().skip(1);
-    let device = args.next().unwrap_or_else(|| "cpu".into());
-    let language = args.next().unwrap_or_else(|| "auto".into());
-    let online = online_model(&device);
-    let vad = detector();
-    let queue = refiner(language);
+    let mut args = std::env::args_os().skip(1);
+    let device = args.next().unwrap().into_string().unwrap();
+    let language = args.next().unwrap().into_string().unwrap();
+    let lib = PathBuf::from(args.next().unwrap());
+    let stream = PathBuf::from(args.next().unwrap());
+    let sense = PathBuf::from(args.next().unwrap());
+    let vad_file = PathBuf::from(args.next().unwrap());
+    if let Err(text) = runtime::load(&lib, args.map(PathBuf::from), device == "cuda") {
+        emit(json!({"kind":"error","text":text}));
+        return;
+    }
+    let online = online_model(&device, &stream);
+    if device == "cuda" && !runtime::cuda_loaded() {
+        emit(
+            json!({"kind":"error","text":"CUDA Provider 未能加载，请检查驱动及 uv 环境的 CUDA 和 cuDNN 版本"}),
+        );
+        return;
+    }
+    let vad = detector(&vad_file);
+    let queue = refiner(language, &sense);
+
     let gpu = || {
         if device == "cuda" {
             dedicated_bytes()
@@ -207,7 +236,9 @@ fn main() {
             Some(0)
         }
     };
-    emit(json!({"kind":"ready", "device":device, "bytes":gpu()}));
+    emit(
+        json!({"kind":"ready", "device":device, "bytes":gpu(),"sherpa":sherpa_onnx::version(),"onnx":sherpa_onnx::onnxruntime_version()}),
+    );
     let mut active: Option<Recording> = None;
     for line in io::stdin().lock().lines().map_while(Result::ok) {
         match serde_json::from_str::<Command>(&line).expect("protocol") {

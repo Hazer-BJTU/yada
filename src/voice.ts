@@ -2,11 +2,12 @@ import { useEffect, useRef, useState } from 'react'
 import { invoke } from '@tauri-apps/api/core'
 import type { Conversation } from './conversation'
 import { deliverSpeech } from './dictation'
-import { configureSpeech, streamSpeech, type Capture } from './sherpa'
+import { asrDefaults, configureSpeech, streamSpeech, type Capture } from './sherpa'
 
 export const speechDefaults = {
   mode: 'off',
   device: 'auto',
+  asr: asrDefaults,
   autoSend: true,
   language: 'auto',
   executable: '',

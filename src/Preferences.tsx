@@ -55,7 +55,12 @@ export function loadPreferences(): Preferences {
       ...defaults,
       ...rest,
       shortcuts: { ...shortcutDefaults, ...rest.shortcuts },
-      speech: { ...speechDefaults, ...saved.speech, key: '' },
+      speech: {
+        ...speechDefaults,
+        ...saved.speech,
+        asr: { ...speechDefaults.asr, ...saved.speech?.asr },
+        key: '',
+      },
     }
     if (!rest.shortcuts && typeof shortcut === 'string') p.shortcuts.chat = shortcut
     for (const id of actions)
@@ -108,8 +113,15 @@ export function PreferencesDialog({
   }
   async function commit() {
     try {
-      if (voice.mode === 'sherpa' && !(await engineInfo()).models)
-        throw Error('请先下载本地语音模型，安装完成后再保存')
+      if (voice.mode === 'sherpa') {
+        const info = await engineInfo(voice.asr)
+        if (!info.helper) throw Error('缺少 asr/yada-asr.exe')
+        if (!info.cpu && !info.cuda) throw Error('请先指定 Sherpa-ONNX 运行库目录')
+        if (voice.device === 'cpu' && voice.asr.cpuDir && !info.cpu) throw Error(info.cpuError)
+        if (voice.device === 'auto' && voice.asr.cudaDir && !info.cuda) throw Error(info.cudaError)
+        if (voice.device === 'auto' && voice.asr.cudaEnv && info.envError) throw Error(info.envError)
+        if (!info.ready) throw Error('请先下载或导入选中的三个模型')
+      }
       if (voice.mode === 'local' && (!voice.executable.trim() || !voice.modelPath.trim()))
         throw Error('请选择程序与模型')
       if (voice.mode === 'api') {
@@ -317,9 +329,7 @@ export function PreferencesDialog({
           </select>
         </label>
       </div>
-      {voice.mode === 'sherpa' && (
-        <SpeechSettings device={voice.device} select={(device) => change({ device })} />
-      )}
+      {voice.mode === 'sherpa' && <SpeechSettings voice={voice} change={change} />}
       {voice.mode === 'local' && (
         <>
           <label>

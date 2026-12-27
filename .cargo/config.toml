@@ -1,0 +1,4 @@
+# Replace the sys crate's automatic runtime download. The ASR process
+# links against our import table and loads the user's DLLs after startup.
+[target.x86_64-pc-windows-msvc.sherpa-onnx]
+rustc-link-lib = []
