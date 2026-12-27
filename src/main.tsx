@@ -5,6 +5,7 @@ import { useVoice } from './voice'
 import { loadPreferences } from './settings'
 import { applyTheme } from './panelAppearance'
 import { createRoot } from 'react-dom/client'
+import { flushSync } from 'react-dom'
 import { getCurrentWindow } from '@tauri-apps/api/window'
 import { confirm } from '@tauri-apps/plugin-dialog'
 import {
@@ -70,6 +71,7 @@ function App() {
   const firstProbe = useRef(true)
   const lastRecovery = useRef(0)
   const plannedStop = useRef(false)
+  const [exitPrompt, setExitPrompt] = useState(false)
   const validPort = Number.isInteger(Number(port)) && Number(port) > 0 && Number(port) <= 65535
   const [catalog, setCatalog] = useState<Catalog>(blank)
   const [sessions, setSessions] = useState<Session[]>([])
@@ -117,6 +119,7 @@ function App() {
     },
     setActive,
     showSettings,
+    exitPrompt,
   )
   useEffect(() => {
     void registerShortcuts(preferences).catch(async (e) => {
@@ -214,6 +217,8 @@ function App() {
       try {
         const state = await runtimeStatus(0).catch(() => undefined)
         if (dirty.current || (state?.managedPort && state.settings.stopOnExit)) {
+          // Revoke the topmost panels before displaying a native modal dialog.
+          flushSync(() => setExitPrompt(true))
           await win.show()
           await win.unminimize()
           await win.setFocus()
@@ -237,6 +242,7 @@ function App() {
         void win.show()
       } finally {
         exiting = false
+        if (!plannedStop.current) setExitPrompt(false)
       }
     })
     return () => {

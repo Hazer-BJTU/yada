@@ -219,15 +219,6 @@ export default function PreferencesDialog({
           </label>
         )
       })}
-      <label className="toggle">
-        消息滑入动效
-        <input
-          type="checkbox"
-          role="switch"
-          checked={p.messageMotion}
-          onChange={(e) => set({ ...p, messageMotion: e.target.checked })}
-        />
-      </label>
       <label>
         审批与提问提醒
         <select
@@ -314,15 +305,6 @@ export default function PreferencesDialog({
               onChange={(e) => set({ ...p, bubbleLines: Number(e.target.value) })}
             />
             <output>{p.bubbleLines} 行</output>
-          </label>
-          <label className="toggle">
-            气泡动效
-            <input
-              type="checkbox"
-              role="switch"
-              checked={p.bubbleMotion}
-              onChange={(e) => set({ ...p, bubbleMotion: e.target.checked })}
-            />
           </label>
           {p.bubbleMode !== 'status' && (
             <>

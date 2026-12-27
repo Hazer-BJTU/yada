@@ -119,23 +119,27 @@
   font-size: 12px;
   gap: 3px;
 }
-.next-turn {
-  white-space: nowrap;
-  font-size: 11px;
-  margin-inline: 3px;
-}
 .turn-choice {
   display: flex;
   position: relative;
   align-items: center;
+  gap: 4px;
   min-width: 0;
   border-radius: 6px;
+  height: 28px;
+  padding: 0 5px;
+}
+.turn-choice span {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .turn-model {
-  flex: 1;
+  flex: 0 1 auto;
 }
 .turn-reasoning_effort {
-  max-width: 100px;
+  flex: none;
+  max-width: 30%;
 }
 .turn-approval {
   flex: none;
@@ -143,28 +147,25 @@
 .turn-choice svg {
   width: 14px;
   height: 14px;
-  pointer-events: none;
-  position: absolute;
-  left: 5px;
+  flex: none;
 }
 .turn-choice svg:last-child {
-  left: auto;
-  right: 4px;
   width: 12px;
 }
 .chat .turn-choice select {
-  appearance: none;
-  background: transparent;
-  border: none;
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  cursor: pointer;
   font-size: 12px;
-  height: 28px;
-  color: inherit;
-  text-overflow: ellipsis;
-  padding: 0 19px 0 24px;
 }
 .chat .turn-choice select:disabled {
-  padding-right: 4px;
   cursor: default;
+}
+.turn-choice:focus-within {
+  box-shadow: 0 0 0 2px var(--panel-border);
 }
 .turn-choice:has(select:enabled):hover {
   background: var(--wash);
@@ -184,11 +185,12 @@
   background: var(--wash);
 }
 @media (max-width: 390px) {
-  .turn-model svg:first-child {
+  .turn-choice svg:first-child {
     display: none;
   }
-  .chat .turn-model select {
-    padding-left: 4px;
+  .turn-choice {
+    padding: 0 3px;
+    gap: 2px;
   }
 }
 .chat .composer textarea {
@@ -251,6 +253,13 @@
   min-height: 0;
   scrollbar-width: thin;
   overscroll-behavior: contain;
+}
+.transcript-body {
+  display: flow-root;
+  min-height: 100%;
+}
+.transcript-body:has(> .welcome) {
+  height: 100%;
 }
 .chat .welcome {
   min-height: 116px;
@@ -318,13 +327,11 @@
   font-weight: 600;
   margin-bottom: 5px;
 }
-.composer .voice,
-.composer .cancel-run {
+.composer .voice {
   background: var(--wash);
   color: var(--accent);
 }
-.composer .voice.recording,
-.composer .cancel-run:hover {
+.composer .voice.recording {
   color: #ac3a37;
   background: #fce9e8;
 }
@@ -624,20 +631,17 @@
   }
 }
 @media (prefers-reduced-motion: no-preference) {
-  [data-motion='on'] .message.enter {
+  .message.enter {
     animation: message-arrive 160ms ease-out both;
   }
-  [data-motion='on'] .message.user.enter {
+  .message.user.enter {
     --rise-x: 5px;
     animation-duration: 140ms;
   }
-  [data-motion='on'] .review-surface {
+  .review-surface {
     animation: review-arrive 160ms ease-out both;
   }
-  [data-motion='on'] .review-surface.leaving {
-    animation: review-arrive 120ms ease-in reverse both;
-  }
-  [data-motion='on'] .request-content {
+  .request-content {
     animation: review-step 140ms ease-out both;
   }
 }

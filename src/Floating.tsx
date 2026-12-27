@@ -21,7 +21,12 @@ import { useBubble } from './useBubble'
 import { useAppearance } from './Companion'
 import type { Conversation } from './conversation'
 import type { Preferences } from './settings'
-import { panelAppearance, usePanelAppearance, type PanelAppearance } from './panelAppearance'
+import {
+  panelAppearance,
+  usePanelAppearance,
+  usePanelVisibility,
+  type PanelAppearance,
+} from './panelAppearance'
 import { requests, type DecisionView } from './decisions'
 import { Decisions } from './Decision'
 import { useDecisions } from './useDecisions'
@@ -52,7 +57,7 @@ type View = {
   chatHeight: number
   initialPortraitScale?: number
   resetPositions: number
-  opened: boolean
+  generation: number
   owner?: string
   skin: PanelAppearance
   inline?: DecisionView
@@ -170,6 +175,7 @@ export function useDesktopAssistant(
   openMain: () => void,
   select: (id: string) => void,
   settingsOpen: boolean,
+  exitPrompt: boolean,
 ) {
   const { floating, setFloating } = useAppearance()
   const version = chat?.snapshot()
@@ -177,22 +183,31 @@ export function useDesktopAssistant(
   const [listening, setListening] = useState(false)
   const [expanded, expand] = useState(false)
   const [focus, setFocus] = useState(0)
-  const editor = useMemo(() => ({ owner: crypto.randomUUID(), serial: 0 }), [chat?.mem])
+  const editor = useMemo(() => ({ owner: crypto.randomUUID(), serial: 0, details: false }), [chat?.mem])
 
   const revision = useRef(0)
-  const avoiding = !!(
-    prefs.avoid &&
-    chat?.run &&
-    chat.session.computer_use?.access.observe &&
-    !items.length &&
-    chat.mem.tools.some(
-      (t) =>
-        t.id.startsWith(chat.run + '/') &&
-        t.result === undefined &&
-        ['computer_observe', 'computer_act'].includes(t.name),
+  const avoiding =
+    exitPrompt ||
+    !!(
+      prefs.avoid &&
+      chat?.run &&
+      chat.session.computer_use?.access.observe &&
+      !items.length &&
+      chat.mem.tools.some(
+        (t) =>
+          t.id.startsWith(chat.run + '/') &&
+          t.result === undefined &&
+          ['computer_observe', 'computer_act'].includes(t.name),
+      )
     )
-  )
+  const completedRun = chat?.completedRun
+  useLayoutEffect(() => {
+    if (!completedRun) return
+    editor.details = false
+    expand(true)
+  }, [completedRun, editor])
   const opened = !!(expanded && chat)
+  const generation = usePanelVisibility('conversation', opened && !exitPrompt, onError)
   const { phase, cue } = useStatus(
     chat?.session.connected ? chat.id : '',
     chat?.worker,
@@ -232,6 +247,7 @@ export function useDesktopAssistant(
     prefs,
     opened,
     floating && !avoiding,
+    exitPrompt,
     () => expand(true),
     onError,
   )
@@ -247,6 +263,7 @@ export function useDesktopAssistant(
   )
 
   function showChat() {
+    if (chat?.pageIndex || chat?.loadingPage) chat.latest()
     expand(true)
     setFocus((f) => f + 1)
   }
@@ -257,7 +274,7 @@ export function useDesktopAssistant(
     const view: View = {
       source: performance.timeOrigin,
       revision: ++revision.current,
-      opened,
+      generation,
       owner: chat ? editor.owner : undefined,
       resetPositions: prefs.resetPositions,
       focus,
@@ -341,7 +358,19 @@ export function useDesktopAssistant(
   }, [opened, editor.owner, voice.preview])
   useEffect(() => {
     if (listening) void publish().catch(report)
-  }, [listening, opened, version, chat, sessions, choiceKey, prefs, voice.stage, focus, decisions.inline])
+  }, [
+    listening,
+    opened,
+    generation,
+    version,
+    chat,
+    sessions,
+    choiceKey,
+    prefs,
+    voice.stage,
+    focus,
+    decisions.inline,
+  ])
   return { showChat, closeChat: () => expand(false), bubblePreview: demo.control }
 }
 
@@ -378,7 +407,7 @@ export function ConversationWindow() {
             (prev.source === payload.source && prev.revision >= payload.revision))
         )
           return prev
-        if (!payload.opened && payload.owner && prev?.owner === payload.owner)
+        if (!payload.generation && payload.owner && prev?.owner === payload.owner)
           return { ...payload, chat: prev.chat }
         return payload
       })
@@ -388,7 +417,7 @@ export function ConversationWindow() {
       void binding.then((off) => off())
     }
   }, [])
-  const { opened, chatWidth, chatHeight, resetPositions, focus } = view ?? {}
+  const { generation, chatWidth, chatHeight, resetPositions, focus } = view ?? {}
   const initialNeighbor = useEffectEvent((screens: Screen[], reset: number) => {
     if (!view?.initialPortraitScale) return
     return (
@@ -422,18 +451,11 @@ export function ConversationWindow() {
     }
   }, [])
   useLayoutEffect(() => {
-    if (
-      opened === undefined ||
-      resetPositions === undefined ||
-      focus === undefined ||
-      !chatWidth ||
-      !chatHeight
-    )
+    if (!generation || resetPositions === undefined || focus === undefined || !chatWidth || !chatHeight)
       return
     storedReset.current = resetPositions
     let stale = false
     const arrange = async () => {
-      if (!opened) return invoke<void>('set_chat_window', { bounds: null, focus: false })
       const screens = await availableMonitors()
       if (stale) return
       const bounds = chatLayout(
@@ -443,7 +465,7 @@ export function ConversationWindow() {
         chatWidth,
         chatHeight,
       )
-      await invoke('set_chat_window', { bounds, focus: focus !== lastFocus.current })
+      await invoke('set_chat_window', { generation, bounds, focus: focus !== lastFocus.current })
       if (stale) return
       lastFocus.current = focus
       rememberPosition('conversation', bounds, resetPositions)
@@ -460,7 +482,7 @@ export function ConversationWindow() {
     return () => {
       stale = true
     }
-  }, [opened, chatWidth, chatHeight, resetPositions, focus, relayout])
+  }, [generation, chatWidth, chatHeight, resetPositions, focus, relayout])
   if (error) return <button onClick={() => update((n) => n + 1)}>重试 · {error}</button>
   if (!view?.chat) return null
   const chat = view.chat
@@ -468,8 +490,8 @@ export function ConversationWindow() {
     <>
       <div
         className="chat-surface"
-        style={{ visibility: view.inline ? 'hidden' : 'visible' }}
-        inert={!!view.inline}
+        style={{ visibility: view.inline || !generation ? 'hidden' : 'visible' }}
+        inert={!!view.inline || !generation}
       >
         <Suspense fallback={null}>
           <Chat
@@ -477,6 +499,7 @@ export function ConversationWindow() {
             showRequests={() => void request('show_decision')}
             view={chat}
             focus={view.focus}
+            generation={view.generation}
             ctrlEnter={view.sendKey === 'ctrl'}
             autoSend={view.autoSend}
             preview={preview?.owner === chat.owner ? preview.text : ''}

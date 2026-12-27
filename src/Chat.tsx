@@ -1,10 +1,8 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import {
   ArrowUp,
-  CircleStop,
   Square,
   Mic,
-  Plus,
   PanelRight,
   Bell,
   ArrowDown,
@@ -27,35 +25,15 @@ import type { ChoiceKey } from './turnOptions'
 type Dispatch = (command: ChatCommand) => Promise<void>
 type Props = { view: ChatSnapshot; dispatch: Dispatch }
 
-const effortLabels = new Map(
-  Object.entries({
-    none: '关闭',
-    minimal: '最低',
-    low: '低',
-    medium: '中',
-    high: '高',
-    xhigh: '极高',
-    max: '最高',
-    auto: '自动',
-  }),
-)
 const approvalLabels = new Map(Object.entries({ ask: '每次询问', approve: '自动批准', deny: '自动拒绝' }))
 
 function TurnControls({ view, dispatch, fail }: Props & { fail: (e: string) => void }) {
   const { menu, connected } = view
-  const next = view.run ? '下轮任务生效' : '下次发送生效'
   const loading = connected && menu.state === 'loading'
-  function picker(
-    key: ChoiceKey,
-    label: string,
-    values: string[],
-    value: string,
-    empty: string,
-    detail: string,
-  ) {
+  function picker(key: ChoiceKey, label: string, values: string[], value: string, empty: string) {
     const Icon = key === 'model' ? Box : key === 'approval' ? ShieldCheck : Brain
-    const display = (v: string) =>
-      key === 'model' ? v : ((key === 'approval' ? approvalLabels : effortLabels).get(v) ?? v)
+    const display = (v: string) => (key === 'approval' ? (approvalLabels.get(v) ?? v) : v)
+    const current = value ? display(value) : empty
     const disabled =
       !connected ||
       menu.state !== 'ready' ||
@@ -66,21 +44,10 @@ function TurnControls({ view, dispatch, fail }: Props & { fail: (e: string) => v
         className={
           'turn-choice turn-' + key + (key === 'approval' && value === 'approve' ? ' automatic' : '')
         }
-        title={
-          label +
-          ' · ' +
-          (value ? display(value) : empty) +
-          ' · ' +
-          (disabled
-            ? !connected
-              ? '会话已停止'
-              : loading
-                ? '正在读取选项'
-                : '当前 Worker 未提供其他选项'
-            : detail + '，' + next)
-        }
+        title={label + ' · ' + current}
       >
         <Icon aria-hidden />
+        <span aria-hidden>{current}</span>
         <select
           aria-label={label}
           value={value}
@@ -107,36 +74,16 @@ function TurnControls({ view, dispatch, fail }: Props & { fail: (e: string) => v
     )
   }
   return (
-    <div className="turn-options" role="group" aria-label="下轮任务设置">
-      {view.run && (
-        <span className="next-turn" title={next}>
-          下轮
-        </span>
-      )}
-      {picker(
-        'model',
-        '模型',
-        menu.model.values,
-        menu.model.value,
-        view.model || '默认模型',
-        '使用当前服务提供的模型',
-      )}
+    <div className="turn-options" role="group" aria-label="任务设置">
+      {picker('model', '模型', menu.model.values, menu.model.value, view.model || '默认模型')}
       {picker(
         'reasoning_effort',
         '思考强度',
         menu.effort.values,
         menu.effort.value,
         loading ? '强度' : menu.effort.values.length ? '默认强度' : '无强度选项',
-        '调整模型的推理深度',
       )}
-      {picker(
-        'approval',
-        '审批规则',
-        menu.modes,
-        menu.approval,
-        '每次询问',
-        '仅适用于需要确认的工具调用',
-      )}
+      {picker('approval', '审批规则', menu.modes, menu.approval, '每次询问')}
       {connected && menu.state === 'failed' && (
         <button
           className="icon retry-options"
@@ -153,10 +100,7 @@ function TurnControls({ view, dispatch, fail }: Props & { fail: (e: string) => v
 
 function Message({ line, enter }: { line: Line; enter: boolean }) {
   const [animate, setAnimate] = useState(
-    () =>
-      enter &&
-      document.documentElement.dataset.motion === 'on' &&
-      !matchMedia('(prefers-reduced-motion: reduce)').matches,
+    () => enter && !matchMedia('(prefers-reduced-motion: reduce)').matches,
   )
   return (
     <div
@@ -228,6 +172,7 @@ export default function Chat({
   view,
   dispatch,
   focus,
+  generation,
   ctrlEnter,
   autoSend,
   preview,
@@ -237,6 +182,7 @@ export default function Chat({
   drag,
 }: Props & {
   focus: number
+  generation: number
   ctrlEnter: boolean
   autoSend: boolean
   preview: string
@@ -252,9 +198,14 @@ export default function Chat({
   const [error, fail] = useState('')
   const serial = useRef(view.serial)
   const field = useRef<HTMLTextAreaElement>(null)
+  const lastFocus = useRef(0)
   const viewport = useRef<HTMLDivElement>(null)
   const [paused, pause] = useState<{ lines: Line[]; live: number; older: boolean }>()
-  const autoScroll = useRef(false)
+  const userScroll = useRef(false)
+  const scrollTarget = useRef(-1)
+  const content = useRef<HTMLDivElement>(null)
+  const shown = useRef(generation)
+  const completed = useRef(view.completedRun)
   const last = useRef(view.lastLive)
   const page = useRef(view.pageIndex)
   const limit = useRef(view.limit)
@@ -269,36 +220,49 @@ export default function Chat({
   const voiceHint = autoSend ? (steer ? '结束后追加语音' : '结束后发送语音') : '结束后写入草稿'
   const blocked = view.run && !steer
   const disabled = view.action === 'blocked' || !draft.trim() || sending || voice !== 'idle'
+  const stop = !!view.run && (!steer || !draft.trim())
+  const actionLabel =
+    voice !== 'idle' ? '取消听写' : stop ? (view.cancelling ? '正在取消' : '取消任务') : '发送'
   useEffect(() => {
-    field.current?.focus()
-  }, [focus])
+    if (!generation || lastFocus.current === focus) return
+    lastFocus.current = focus
+    field.current?.focus({ preventScroll: true })
+  }, [focus, generation])
   useLayoutEffect(() => {
     if (view.serial >= serial.current) {
       setDraft(view.draft)
       setSending(false)
     }
   }, [view.serial, view.draft])
-  useLayoutEffect(() => {
+  function scrollBottom(smooth = false) {
     const el = viewport.current
     if (!el) return
+    userScroll.current = false
+    scrollTarget.current = el.scrollHeight - el.clientHeight
+    el.scrollTo({
+      top: el.scrollHeight,
+      behavior: smooth && !matchMedia('(prefers-reduced-motion: reduce)').matches ? 'smooth' : 'instant',
+    })
+  }
+  useLayoutEffect(() => {
     const pageChange = page.current !== view.pageIndex || limit.current !== view.limit
     const incoming = last.current < view.lastLive
+    const reveal =
+      !!generation && (shown.current !== generation || completed.current !== view.completedRun)
+    shown.current = generation
+    completed.current = view.completedRun
     last.current = view.lastLive
     page.current = view.pageIndex
     limit.current = view.limit
-    if (pageChange) pause(undefined)
-    if (pageChange || (!reading && !paused)) {
-      const smooth =
-        !initial.current &&
-        !pageChange &&
-        incoming &&
-        document.documentElement.dataset.motion === 'on' &&
-        !matchMedia('(prefers-reduced-motion: reduce)').matches
-      autoScroll.current = smooth
-      el.scrollTo({ top: el.scrollHeight, behavior: smooth ? 'smooth' : 'instant' })
+    if (!generation) return
+    if (pageChange || reveal) pause(undefined)
+    if (pageChange || reveal || (!reading && !paused)) {
+      scrollBottom(!initial.current && !pageChange && (incoming || reveal))
     }
     initial.current = false
   }, [
+    generation,
+    view.completedRun,
     view.pageIndex,
     view.limit,
     view.lastLive,
@@ -308,10 +272,23 @@ export default function Chat({
     reading,
     paused,
   ])
+  useLayoutEffect(() => {
+    const el = viewport.current,
+      body = content.current
+    if (!el || !body || !generation || reading || paused) return
+    // Markdown, speech previews, and DPI changes can reflow after React commits.
+    const observer = new ResizeObserver(() => {
+      if (!userScroll.current && scrollTarget.current !== el.scrollHeight - el.clientHeight)
+        scrollBottom()
+    })
+    observer.observe(el)
+    observer.observe(body)
+    return () => observer.disconnect()
+  }, [generation, reading, paused])
   function latest() {
     pause(undefined)
     if (reading) void dispatch({ kind: 'latest' })
-    else viewport.current?.scrollTo({ top: viewport.current.scrollHeight, behavior: 'instant' })
+    else scrollBottom()
   }
   function edit(text: string, kind: 'draft' | 'send' = 'draft') {
     setDraft(text)
@@ -382,78 +359,83 @@ export default function Chat({
       <div
         className="scroller transcript"
         ref={viewport}
-        onWheel={() => {
-          autoScroll.current = false
+        onWheel={(e) => {
+          if (e.deltaY < 0) userScroll.current = true
         }}
         onPointerDown={() => {
-          autoScroll.current = false
+          userScroll.current = true
+        }}
+        onKeyDown={(e) => {
+          if (['ArrowUp', 'PageUp', 'Home'].includes(e.key)) userScroll.current = true
         }}
         onScroll={(e) => {
           const el = e.currentTarget
           if (reading) return
           if (el.scrollHeight - el.scrollTop - el.clientHeight < 12) {
-            autoScroll.current = false
+            userScroll.current = false
             if (paused && paused.live === view.lastLive) pause(undefined)
-          } else if (!autoScroll.current && !paused) {
+          } else if (userScroll.current && !paused) {
             pause({ lines: view.lines, live: view.lastLive, older: view.hasOlder })
           }
         }}
       >
-        {older && lines[0]?.at && (
-          <button
-            className="link page-control"
-            disabled={view.loadingPage}
-            onClick={() => void dispatch({ kind: 'older', before: lines[0].at })}
-          >
-            {view.loadingPage ? '正在读取…' : '查看更早的消息'}
-          </button>
-        )}
-        {!lines.length && !outbox.length && !view.run && (
-          <div className="welcome">
-            <MessageSquare />
-            <h2>{connected ? '有什么可以帮你？' : '会话已停止'}</h2>
-            {connected ? <p>{view.model}</p> : <button onClick={manage}>前往会话管理</button>}
-          </div>
-        )}
-        {lines.map((m, i) => (
-          <Message
-            line={m}
-            key={m.live ? 'live:' + m.live : m.at ? m.at.turn + ':' + m.at.step : (m.source ?? i)}
-            enter={!reading && !paused && !!m.live && m.live > last.current}
-          />
-        ))}
-        {!reading &&
-          outbox.map((j) => (
-            <div className="delivery" key={j.request}>
-              <div className="row">
-                <small>
-                  {deliveryLabels[j.status]}
-                  {j.reason ? ' · ' + j.reason : ''}
-                </small>
-                <div className="grow" />
-                {j.text && !sending && (
+        <div ref={content} className="transcript-body">
+          {older && lines[0]?.at && (
+            <button
+              className="link page-control"
+              disabled={view.loadingPage}
+              onClick={() => void dispatch({ kind: 'older', before: lines[0].at })}
+            >
+              {view.loadingPage ? '正在读取…' : '查看更早的消息'}
+            </button>
+          )}
+          {!lines.length && !outbox.length && !view.run && (
+            <div className="welcome">
+              <MessageSquare />
+              <h2>{connected ? '有什么可以帮你？' : '会话已停止'}</h2>
+              {connected ? <p>{view.model}</p> : <button onClick={manage}>前往会话管理</button>}
+            </div>
+          )}
+          {lines.map((m, i) => (
+            <Message
+              line={m}
+              key={m.live ? 'live:' + m.live : m.at ? m.at.turn + ':' + m.at.step : (m.source ?? i)}
+              enter={!reading && !paused && !!m.live && m.live > last.current}
+            />
+          ))}
+          {!reading &&
+            outbox.map((j) => (
+              <div className="delivery" key={j.request}>
+                <div className="row">
+                  <small>
+                    {deliveryLabels[j.status]}
+                    {j.reason ? ' · ' + j.reason : ''}
+                  </small>
+                  <div className="grow" />
+                  {j.text && !sending && (
+                    <button
+                      className="icon"
+                      title="放回草稿"
+                      onClick={() => {
+                        edit(draft + (draft ? '\n' : '') + j.text)
+                        dispatch({ kind: 'dismiss', request: j.request })
+                      }}
+                    >
+                      <Undo2 />
+                    </button>
+                  )}
                   <button
                     className="icon"
-                    title="放回草稿"
-                    onClick={() => {
-                      edit(draft + (draft ? '\n' : '') + j.text)
-                      dispatch({ kind: 'dismiss', request: j.request })
-                    }}
+                    title="移除此提示"
+                    onClick={() => dispatch({ kind: 'dismiss', request: j.request })}
                   >
-                    <Undo2 />
+                    <X />
                   </button>
-                )}
-                <button
-                  className="icon"
-                  title="移除此提示"
-                  onClick={() => dispatch({ kind: 'dismiss', request: j.request })}
-                >
-                  <X />
-                </button>
+                </div>
+                <div>{j.text || '其他面板的追加消息'}</div>
               </div>
-              <div>{j.text || '其他面板的追加消息'}</div>
-            </div>
-          ))}
+            ))}
+        </div>
       </div>
       {(reading || (paused && paused.live !== view.lastLive)) && (
         <div className="page-control row">
@@ -504,9 +486,6 @@ export default function Chat({
       {voice !== 'idle' && (
         <div className="chat-hint row">
           <small>{voice === 'recording' ? '录音中 · ' + voiceHint : voiceLabels[voice]}</small>
-          <button className="link" onClick={() => void dispatch({ kind: 'cancelVoice' })}>
-            取消听写
-          </button>
         </div>
       )}
       <div className="composer">
@@ -553,25 +532,20 @@ export default function Chat({
           >
             {voice === 'recording' ? <Square /> : <Mic />}
           </button>
-          {view.run && (
-            <button
-              className="icon cancel-run"
-              title="取消任务"
-              aria-label="取消任务"
-              disabled={view.cancelling}
-              onClick={() => void dispatch({ kind: 'cancel' })}
-            >
-              <CircleStop />
-            </button>
-          )}
           <button
             className="primary icon"
-            aria-label={steer ? '追加' : '发送'}
-            title={steer ? '追加到当前任务' : '发送'}
-            disabled={disabled}
-            onClick={send}
+            aria-label={actionLabel}
+            title={actionLabel}
+            disabled={
+              voice !== 'idle' ? false : stop ? view.cancelling || !connected || sending : disabled
+            }
+            onClick={() => {
+              if (voice !== 'idle') void dispatch({ kind: 'cancelVoice' })
+              else if (stop) void dispatch({ kind: 'cancel' })
+              else send()
+            }}
           >
-            {steer ? <Plus /> : <ArrowUp />}
+            {voice !== 'idle' ? <X /> : stop ? <Square fill="currentColor" /> : <ArrowUp />}
           </button>
         </div>
         <TurnControls view={view} dispatch={dispatch} fail={fail} />

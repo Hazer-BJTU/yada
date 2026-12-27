@@ -1,9 +1,15 @@
 use serde::Deserialize;
+use std::sync::Mutex;
 use tauri::{
     AppHandle, Emitter, Manager, WebviewWindow, WebviewWindowBuilder, Window, WindowEvent,
 };
-use windows_sys::Win32::UI::WindowsAndMessaging::{
-    SW_SHOWNOACTIVATE, SWP_NOACTIVATE, SWP_NOZORDER, SetWindowPos, ShowWindow,
+use windows_sys::Win32::{
+    Foundation::HWND,
+    Graphics::Gdi::{CreateRectRgn, CreateRoundRectRgn, DeleteObject, SetWindowRgn},
+    UI::WindowsAndMessaging::{
+        IsWindowVisible, SW_HIDE, SW_SHOWNOACTIVATE, SWP_NOACTIVATE, SWP_NOZORDER, SetWindowPos,
+        ShowWindow,
+    },
 };
 
 pub fn display_enabled(app: &AppHandle) -> bool {
@@ -108,29 +114,108 @@ pub async fn decision_window(window: WebviewWindow, create: bool) -> Result<(), 
     rx.await.map_err(|_| "审批窗口已关闭")?
 }
 
+// Only the main window changes visibility. Each opening gets its own
+// generation so a delayed layout from a suspended WebView cannot reopen it.
+#[derive(Default)]
+pub struct Panels(Mutex<[Visibility; 2]>);
+
+#[derive(Default)]
+struct Visibility {
+    generation: u32,
+    open: bool,
+}
+
+impl Visibility {
+    fn change(&mut self, open: bool) -> u32 {
+        self.generation = self.generation.wrapping_add(1).max(1);
+        self.open = open;
+        self.generation
+    }
+
+    fn accepts(&self, generation: u32) -> bool {
+        self.open && self.generation == generation
+    }
+}
+
+fn slot(label: &str) -> Result<usize, String> {
+    match label {
+        "conversation" => Ok(0),
+        "decision" => Ok(1),
+        _ => Err("只能操作悬浮窗口".into()),
+    }
+}
+
+fn region(hwnd: HWND, size: Option<(i32, i32, f64)>) -> Result<(), String> {
+    // SAFETY: only the owning HWND is used. A successful SetWindowRgn
+    // transfers the region to Windows, otherwise we must release it.
+    unsafe {
+        let shape = if let Some((width, height, dpi)) = size {
+            // Match the 16 CSS pixel radius on both WebView surfaces.
+            let diameter = (32.0 * dpi).round() as i32;
+            CreateRoundRectRgn(0, 0, width + 1, height + 1, diameter, diameter)
+        } else {
+            CreateRectRgn(0, 0, 0, 0)
+        };
+        if shape.is_null() {
+            return Err("无法创建悬浮窗区域".into());
+        }
+        if SetWindowRgn(hwnd, shape, 1) == 0 {
+            DeleteObject(shape);
+            return Err("无法设置悬浮窗区域".into());
+        }
+    }
+    Ok(())
+}
+
+#[tauri::command]
+pub fn panel_visibility(
+    window: WebviewWindow,
+    panels: tauri::State<'_, Panels>,
+    panel: String,
+    open: bool,
+) -> Result<u32, String> {
+    if window.label() != "main" {
+        return Err("请从主窗口管理悬浮窗口".into());
+    }
+    let index = slot(&panel)?;
+    let mut state = panels.0.lock().map_err(|_| "窗口状态不可用")?;
+    let generation = state[index].change(open);
+    if !open && let Some(target) = window.app_handle().get_webview_window(&panel) {
+        let hwnd = target.hwnd().map_err(|e| e.to_string())?.0;
+        // SAFETY: hide synchronously, including when the WebView isn't running JS.
+        unsafe {
+            ShowWindow(hwnd, SW_HIDE);
+        }
+        region(hwnd, None)?;
+    }
+    Ok(generation)
+}
+
 #[tauri::command]
 pub fn set_chat_window(
     window: WebviewWindow,
-    bounds: Option<Rect>,
+    panels: tauri::State<'_, Panels>,
+    generation: u32,
+    bounds: Rect,
     focus: bool,
 ) -> Result<(), String> {
-    if !matches!(window.label(), "conversation" | "decision") {
-        return Err("只能操作悬浮窗口".into());
+    let index = slot(window.label())?;
+    let state = panels.0.lock().map_err(|_| "窗口状态不可用")?;
+    if !state[index].accepts(generation) {
+        return Ok(());
     }
-    let Some(rect) = bounds else {
-        return window.hide().map_err(|e| e.to_string());
-    };
+    let rect = bounds;
     if !rect.valid() {
         return Err("无效的对话窗口尺寸".into());
     }
     let err = |e: tauri::Error| e.to_string();
+    let hwnd = window.hwnd().map_err(err)?.0;
     let pos = window.outer_position().map_err(err)?;
     let size = window.outer_size().map_err(err)?;
     if (pos.x, pos.y, size.width as i32, size.height as i32)
         != (rect.x, rect.y, rect.width, rect.height)
     {
-        let hwnd = window.hwnd().map_err(err)?.0;
-        // SAFETY: the HWND is the calling WebView's own, the position and size are bounded.
+        // SAFETY: the HWND belongs to the calling WebView, and the rect was validated.
         if unsafe {
             SetWindowPos(
                 hwnd,
@@ -146,15 +231,15 @@ pub fn set_chat_window(
             return Err(std::io::Error::last_os_error().to_string());
         }
     }
+    region(
+        hwnd,
+        Some((rect.width, rect.height, window.scale_factor().map_err(err)?)),
+    )?;
     if display_enabled(window.app_handle()) {
-        if !window.is_visible().map_err(err)? {
-            if window.label() == "decision" {
-                // SAFETY: show only our window and leave the foreground app active.
-                unsafe {
-                    ShowWindow(window.hwnd().map_err(err)?.0, SW_SHOWNOACTIVATE);
-                }
-            } else {
-                window.show().map_err(err)?;
+        // SAFETY: automatic results and decisions must not activate the window.
+        unsafe {
+            if IsWindowVisible(hwnd) == 0 {
+                ShowWindow(hwnd, SW_SHOWNOACTIVATE);
             }
         }
         if focus && window.label() == "conversation" {
@@ -189,6 +274,63 @@ pub fn window_event(window: &Window, event: &WindowEvent) {
 #[cfg(test)]
 mod tests {
     use super::external_link;
+
+    #[test]
+    fn closing_a_panel_rejects_its_delayed_layout_even_after_reopening() {
+        let mut panel = super::Visibility::default();
+        assert!(!panel.accepts(0));
+        let first = panel.change(true);
+        assert!(panel.accepts(first));
+        let closed = panel.change(false);
+        assert!(!panel.accepts(first));
+        assert!(!panel.accepts(closed));
+        let next = panel.change(true);
+        assert!(!panel.accepts(first));
+        assert!(panel.accepts(next));
+    }
+
+    #[test]
+    fn transparent_corners_and_hidden_panels_have_no_hit_area() {
+        use std::ptr::{null, null_mut};
+        use windows_sys::{
+            Win32::{Graphics::Gdi::*, UI::WindowsAndMessaging::*},
+            core::w,
+        };
+        // SAFETY: temporary, unshown window owned by the test thread.
+        unsafe {
+            let hwnd = CreateWindowExW(
+                WS_EX_TOOLWINDOW,
+                w!("STATIC"),
+                w!("region-test"),
+                WS_POPUP,
+                0,
+                0,
+                660,
+                840,
+                null_mut(),
+                null_mut(),
+                null_mut(),
+                null(),
+            );
+            assert!(!hwnd.is_null());
+            let check = CreateRectRgn(0, 0, 0, 0);
+            assert!(!check.is_null());
+            for scale in [1.0, 1.5, 2.0] {
+                super::region(hwnd, Some((660, 840, scale))).unwrap();
+                assert_eq!(GetWindowRgn(hwnd, check), COMPLEXREGION);
+                for (x, y) in [(0, 0), (659, 0), (0, 839), (659, 839)] {
+                    assert_eq!(PtInRegion(check, x, y), 0);
+                }
+                assert_ne!(PtInRegion(check, 330, 420), 0);
+                assert_ne!(PtInRegion(check, 659, 420), 0);
+                super::region(hwnd, None).unwrap();
+                assert_eq!(GetWindowRgn(hwnd, check), NULLREGION);
+                assert_eq!(PtInRegion(check, 330, 420), 0);
+            }
+            DeleteObject(check);
+            DestroyWindow(hwnd);
+        }
+    }
 
     #[test]
     fn only_absolute_web_links_without_credentials_can_leave_chat() {

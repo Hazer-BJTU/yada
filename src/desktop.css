@@ -241,8 +241,7 @@ header {
   background: #d7e1f1;
   color: #162032;
 }
-[data-mode='dark']
-  :is(button:hover:enabled, .nav.active, .selected, .composer .voice, .composer .cancel-run) {
+[data-mode='dark'] :is(button:hover:enabled, .nav.active, .selected, .composer .voice) {
   background: #354152;
   color: #f6f8fd;
 }

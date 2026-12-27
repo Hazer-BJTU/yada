@@ -298,10 +298,8 @@ export function Decisions({
 type Frame = { source: number; revision: number; popup: PopupView | null }
 export function DecisionWindow() {
   const [frame, set] = useState<Frame>()
-  const [last, keep] = useState<PopupView>()
   const popup = frame?.popup
-  const displayed = popup ?? last
-  usePanelAppearance(displayed?.data.skin)
+  usePanelAppearance(popup?.data.skin)
   useEffect(() => {
     const bind = win.listen<Frame>('decision-view', ({ payload }) => {
       set((old) =>
@@ -320,32 +318,17 @@ export function DecisionWindow() {
     }
   }, [])
   const b = popup?.bounds
+  const generation = popup?.generation
   useLayoutEffect(() => {
-    if (!frame) return
-    if (popup) keep(popup)
-  }, [popup])
-  useLayoutEffect(() => {
-    if (!frame) return
-    function place(bounds: PopupView['bounds'] | null) {
-      void invoke('set_chat_window', { bounds, focus: false }).catch(() => void tell('decision_failed'))
-    }
-    if (b) {
-      place(b)
-      return
-    }
-    const timer = window.setTimeout(
-      () => {
-        place(null)
-        keep(undefined)
-      },
-      document.documentElement.dataset.motion === 'off' ? 0 : 120,
+    if (!b || !generation) return
+    void invoke('set_chat_window', { generation, bounds: b, focus: false }).catch(
+      () => void tell('decision_failed'),
     )
-    return () => clearTimeout(timer)
-  }, [!!frame, b?.x, b?.y, b?.width, b?.height])
-  if (!displayed) return null
+  }, [generation, b?.x, b?.y, b?.width, b?.height])
+  if (!popup) return null
   return (
-    <div className={'review-surface' + (!popup ? ' leaving' : '')} inert={!popup}>
-      <Decisions key={displayed.data.owner} free={displayed.free} data={displayed.data} />
+    <div className="review-surface">
+      <Decisions key={popup.data.owner} free={popup.free} data={popup.data} />
     </div>
   )
 }

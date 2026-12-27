@@ -324,6 +324,45 @@ test('browsing history replaces a bounded page while retaining live replies and 
   assert.equal(view.mem.draft, '草稿')
 })
 
+test('only a live successful task requests the latest page, invalidating any older page in flight', () => {
+  const { view, push, sent } = desk(['session-history'], ['session-history'])
+  view.setDraft('保留此草稿')
+  push('run_started')
+  view.readOlder({ turn: 6, step: 0 })
+  const old = sent.filter((m) => m.op === 'history').at(-1)!
+  assert.equal(view.loadingPage, true)
+  push('run_finished', { status: 'completed' }, 'unrelated')
+  assert.equal(view.completedRun, '')
+  push('model_response', { content: [{ type: 'text', modality: 'text', raw: '最终结果' }] })
+  push('run_finished', { status: 'completed' })
+  assert.equal(view.completedRun, 'task')
+  assert.equal(view.loadingPage, false)
+  assert.notEqual(sent.filter((m) => m.op === 'history').at(-1)?.request, old.request)
+  push('history', { request_id: old.request, turns: [] })
+  assert.equal(view.pageIndex, 0)
+  assert.equal(view.displayed.at(-1)?.text, '最终结果')
+  assert.equal(view.mem.draft, '保留此草稿')
+})
+
+test('replay, cancellation, failures and manual compaction cannot pop up a result', () => {
+  const { view, push, subscribed } = desk()
+  const entry = { session_id: 'desk', worker_id: 'w1', run_id: 'previous', request_id: 'r' }
+  view.receive({
+    ...subscribed,
+    transcript: [
+      { ...entry, event: 'run_started', data: {} },
+      { ...entry, event: 'run_finished', data: { status: 'completed' } },
+    ],
+  })
+  for (const status of ['cancelled', 'failed']) {
+    push('run_started', {}, status)
+    push('run_finished', { status }, status)
+  }
+  push('input_admitted', { operation: 'compact' })
+  push('run_finished', { status: 'completed' })
+  assert.equal(view.completedRun, '')
+})
+
 test('retains the draft on manual compaction and ignores unrelated sessions', () => {
   const { view, push } = desk()
   push('input_admitted', { operation: 'compact' })

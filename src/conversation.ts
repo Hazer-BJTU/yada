@@ -65,6 +65,7 @@ export class Conversation {
   private archive?: { lines: Line[]; older: boolean }
   private pages: Boundary[] = []
   private live = 0
+  completedRun = ''
   get pageIndex() {
     return this.pages.length
   }
@@ -354,11 +355,14 @@ export class Conversation {
     this.notify()
   }
   latest() {
+    this.clearPage()
+    this.loadHistory()
+    this.notify()
+  }
+  private clearPage() {
     this.archive = undefined
     this.pages = []
     if (this.loadingPage) this.history = undefined
-    this.loadHistory()
-    this.notify()
   }
   loadHistory(before?: Boundary, attempt = 0, forward = false) {
     if (
@@ -595,7 +599,13 @@ export class Conversation {
       case 'compact_finished':
         if (!replay) this.loadHistory()
         break
-      case 'run_finished':
+      case 'run_finished': {
+        const completed =
+          !replay &&
+          !this.manualCompact &&
+          data.status === 'completed' &&
+          !!env.run_id &&
+          this.run === env.run_id
         this.run = ''
         this.manualCompact = false
         this.cancelling = false
@@ -612,9 +622,14 @@ export class Conversation {
               : data.status === 'cancelled'
                 ? '已取消本轮任务'
                 : String(data.error || '本轮任务未完成')
+          if (completed) {
+            this.completedRun = env.run_id
+            this.clearPage()
+          }
           this.loadHistory()
         }
         break
+      }
     }
   }
 

@@ -14,7 +14,7 @@ export function useBubble(
   systemDark: boolean,
   onError: (msg: string) => void,
 ) {
-  const { bubbleWidth, bubbleLines, bubbleTheme, bubbleMotion } = prefs
+  const { bubbleWidth, bubbleLines, bubbleTheme } = prefs
   const theme = bubbleTheme === 'chat' ? panelAppearance(prefs).theme : bubbleTheme
   const dark = theme === 'system' ? systemDark : theme === 'dark'
   const [reduced, reduce] = useState(() => matchMedia('(prefers-reduced-motion:reduce)').matches)
@@ -24,7 +24,7 @@ export function useBubble(
     media.addEventListener('change', sync)
     return () => media.removeEventListener('change', sync)
   }, [])
-  const motion = bubbleMotion && !reduced
+  const motion = !reduced
   const queue = useRef(Promise.resolve())
   const previous = useRef('')
   const geometry = JSON.stringify([position, chat, decision])

@@ -13,6 +13,7 @@ import {
   type Side,
 } from './windowLayout'
 import type { DecisionView, PopupView } from './decisions'
+import { usePanelVisibility } from './panelAppearance'
 import type { Preferences } from './settings'
 
 const win = getCurrentWindow()
@@ -24,6 +25,7 @@ export function useDecisions(
   prefs: Preferences,
   opened: boolean,
   pet: boolean,
+  suspended: boolean,
   showInline: () => void,
   fail: (text: string) => void,
 ) {
@@ -80,12 +82,13 @@ export function useDecisions(
   const placement =
     visible && screens.length ? decisionLayout(screens, chat, portrait, free, height, side) : undefined
   const inline = visible && opened && (fallback || (screens.length > 0 && !placement))
-  const separate = visible && !fallback && !!placement
+  const separate = visible && !suspended && !fallback && !!placement
+  const generation = usePanelVisibility('decision', separate, fail)
   const started = useRef(false)
   const count = useRef(0)
   const post = useEffectEvent(() => {
     const popup: PopupView | null =
-      separate && placement ? { data, bounds: placement.bounds, free: !!free } : null
+      generation && placement ? { generation, data, bounds: placement.bounds, free: !!free } : null
     return win.emitTo('decision', 'decision-view', {
       source: performance.timeOrigin,
       revision: ++count.current,
@@ -160,7 +163,7 @@ export function useDecisions(
   const rect = placement?.bounds
   useEffect(() => {
     if (separate && started.current) void post().catch(error)
-  }, [data, separate, rect?.x, rect?.y, rect?.width, rect?.height, layout])
+  }, [data, generation, rect?.x, rect?.y, rect?.width, rect?.height, layout])
   return {
     inline: inline ? data : undefined,
     open,

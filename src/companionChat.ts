@@ -53,6 +53,7 @@ export function chatSnapshot(
     pageIndex: view.pageIndex,
     loadingPage: view.loadingPage,
     lastLive: view.lastLive,
+    completedRun: view.completedRun,
     limit: view.historyLimit,
     warning,
     error,

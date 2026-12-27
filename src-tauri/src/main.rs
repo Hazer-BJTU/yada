@@ -13,6 +13,7 @@ mod speech;
 fn main() {
     tauri::Builder::default()
         .manage(desktop::Bindings::default())
+        .manage(companion::Panels::default())
         .plugin(desktop::shortcuts())
         .setup(desktop::tray)
         .plugin(tauri_plugin_dialog::init())
@@ -21,6 +22,7 @@ fn main() {
         .manage(speech::Speech::default())
         .on_window_event(companion::window_event)
         .invoke_handler(tauri::generate_handler![
+            companion::panel_visibility,
             companion::set_chat_window,
             companion::decision_window,
             companion::open_chat_link,
