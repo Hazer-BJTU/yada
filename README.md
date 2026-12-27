@@ -16,13 +16,36 @@ YADA 是连接本机 [Simplex](https://github.com/Hazer-BJTU/simplex-cpp) 的 Wi
 
 ### Sherpa-ONNX
 
-自行下载并解压一套 [Sherpa-ONNX Windows x64 共享库](https://github.com/k2-fsa/sherpa-onnx/releases/tag/v2.0.4)。下列包的 `lib/` 已含配套的 ONNX Runtime 1.28.2，请保留同一包内的 DLL。将解压后的 `lib/` 放在下表的应用相对目录，或指定其绝对路径。
+**不确定时选 CPU**，下载 `win-x64-shared-MD-Release-no-tts-lib` 即可。需要 NVIDIA 加速时，按推理环境中实际安装的 CUDA 运行库选择对应的 GPU 包，两种 GPU 包都需要 cuDNN 9。使用下方默认的 uv 命令时选 **CUDA 13**。
 
-| Sherpa-ONNX 2.0.4 下载 | 自动检测目录 | 自定义目录 | 验证情况 |
+| Sherpa-ONNX 2.0.4 下载 | 自动检测目录 | 目录环境变量 | 验证情况 |
 | --- | --- | --- | --- |
 | [CPU](https://github.com/k2-fsa/sherpa-onnx/releases/download/v2.0.4/sherpa-onnx-v2.0.4-win-x64-shared-MD-Release-no-tts-lib.tar.bz2) | `asr/cpu/lib/` | `YADA_ASR_CPU_DIR` | 已实测 |
 | [CUDA 13 + cuDNN 9](https://github.com/k2-fsa/sherpa-onnx/releases/download/v2.0.4/sherpa-onnx-v2.0.4-cuda-13.x-cudnn-9.x-onnxruntime1.28.2-win-x64-cuda.tar.bz2) | `asr/cuda/lib/` | `YADA_ASR_CUDA_DIR` | 已实测 |
 | [CUDA 12.8 + cuDNN 9](https://github.com/k2-fsa/sherpa-onnx/releases/download/v2.0.4/sherpa-onnx-v2.0.4-cuda-12.x-cudnn-9.x-onnxruntime1.28.2-win-x64-cuda.tar.bz2) | `asr/cuda/lib/` | `YADA_ASR_CUDA_DIR` | 仅验证依赖解析 |
+
+表中三个[官方发行包](https://github.com/k2-fsa/sherpa-onnx/releases/tag/v2.0.4)的 `lib/` 均包含配套的 ONNX Runtime 1.28.2。将整个 `lib/` 放到 `yada.exe` 旁的 `asr/cpu/` 或 `asr/cuda/` 下，或将表中的环境变量设为 `lib/` 的绝对路径。不同包的 DLL 请分目录存放。
+
+<details>
+<summary>如何看懂 Sherpa-ONNX 发行包文件名</summary>
+
+以 `sherpa-onnx-v2.0.4-win-x64-shared-MD-Release-no-tts-lib.tar.bz2` 为例。
+
+| 文件名片段 | 含义与选择 |
+| --- | --- |
+| `v2.0.4` | Sherpa-ONNX 版本。语音模型有独立的版本号。 |
+| `win-x64` | 对应 YADA 的 Windows x86-64 架构。跳过 `win-x86`（32 位）和 `win-arm64`。 |
+| `shared` / `static` | CPU 选 `shared`，它提供 YADA 动态加载的 DLL。`static` 供编译时链接。 |
+| [`MD` / `MT`](https://learn.microsoft.com/zh-cn/cpp/build/reference/md-mt-ld-use-run-time-library) | 指 Microsoft C/C++ 运行库的链接方式。`MD` 动态链接，`MT` 静态链接。推荐已验证的 `MD`。 |
+| `Release` | 日常使用选优化版 `Release`。`MinSizeRel` 优先减小体积，`RelWithDebInfo` 保留调试信息，`Debug` 用于调试。 |
+| `no-tts` | 省去语音合成，保留语音识别。只做听写时选它即可。 |
+| `-lib` | 仅打包库文件。省略该后缀的完整包还包含命令行工具和头文件。YADA 只用共享库，可跳过 `jni`、`.jar` 和 `.whl`。 |
+
+**CUDA 包采用另一套命名。** 例如 `cuda-13.x-cudnn-9.x-onnxruntime1.28.2-win-x64-cuda` 标明了 CUDA、cuDNN 和配套 ONNX Runtime 的版本。文件名虽省略 `shared`，包内仍有 DLL。按 [ONNX Runtime 的兼容要求](https://onnxruntime.ai/docs/execution-providers/CUDA-ExecutionProvider.html#requirements)，表中的 `cuda-12.x` 包需要 CUDA 12.8 或更高的 12.x 版本。
+
+解压后，`lib/` 中应有 `sherpa-onnx-c-api.dll` 和 `onnxruntime.dll`。CUDA 包还需有 `onnxruntime_providers_shared.dll` 和 `onnxruntime_providers_cuda.dll`。
+
+</details>
 
 ### NVIDIA 加速（可选）
 
