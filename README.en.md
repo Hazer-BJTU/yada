@@ -1,4 +1,4 @@
-# <img src="src-tauri/icons/icon.svg" width="44" height="44" align="middle" alt="" /> YADA · Yet Another Desktop Agent
+# <img src="src-tauri/icons/icon.svg" width="24" height="24" alt="" /> YADA · Yet Another Desktop Agent
 
 [简体中文](README.md) · English
 
@@ -15,9 +15,7 @@ YADA is a Windows desktop assistant for a local [Simplex](https://github.com/Haz
 
 YADA requires Windows x64, WebView2, the Visual C++ v14 x64 Redistributable and a separate [Simplex Hub and Worker installation](https://github.com/Hazer-BJTU/simplex-cpp/blob/v1.5.3/docs/getting-started/installation.md#windows) (tested with 1.5.3). Follow the [Hub guide](https://github.com/Hazer-BJTU/simplex-cpp/blob/v1.5.3/docs/deployment/hub.md) to configure the model and credentials, then run `simplex-hub.cmd`. With the [Tauri 2 Windows prerequisites](https://v2.tauri.app/start/prerequisites/) in place, run `npm ci` followed by `npm run build` in the repository root. Start `src-tauri/target/release/yada.exe` with the adjacent `asr/` directory intact. The default address is `127.0.0.1:8800`. Match the port and optional `panel.token` to your Hub settings.
 
-## Local dictation (optional)
-
-### Sherpa-ONNX
+## Local dictation with Sherpa-ONNX (optional)
 
 **If unsure, choose CPU** and download `win-x64-shared-MD-Release-no-tts-lib`. For NVIDIA acceleration, match the GPU build to the CUDA runtime installed in your inference environment. Both GPU builds require cuDNN 9. Choose **CUDA 13** for the default uv commands below.
 
@@ -67,7 +65,5 @@ YADA loads the DLLs directly without activating the environment or editing the s
 ### Models
 
 Choose versions of Zipformer, SenseVoice and Silero VAD independently. YADA downloads weights on demand and verifies SHA-256 hashes. You can also import the original files listed in the [model catalog](asr/models.json). Versions coexist in `models/asr/` beside the app, with a per-user fallback if that location is read-only. Set `YADA_ASR_HOME` to override the location. Existing `sherpa-v1/` models remain usable.
-
-Other options include local `whisper-cli.exe` and a transcription API compatible with `/v1/audio/transcriptions`.
 
 The app icon adapts the [Simplex logo](https://github.com/Hazer-BJTU/simplex-cpp/blob/v1.5.3/assets/simplex-logo-v4.svg) ([MIT license](src-tauri/icons/LICENSE.txt)). The default companion is AI-generated. [Whale companion artwork and credits](artwork/deepseek-whale/CREDITS.txt) · CC BY-NC-SA 4.0.

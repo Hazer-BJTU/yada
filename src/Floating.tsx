@@ -20,7 +20,7 @@ import { bubbleLine, canThink, canDescribe, type BubbleLine } from './bubble'
 import { useBubble } from './useBubble'
 import { useAppearance } from './Companion'
 import type { Conversation } from './conversation'
-import type { Preferences } from './Preferences'
+import type { Preferences } from './settings'
 import { panelAppearance, usePanelAppearance, type PanelAppearance } from './panelAppearance'
 import { requests, type DecisionView } from './decisions'
 import { Decisions } from './Decision'
@@ -267,7 +267,7 @@ export function useDesktopAssistant(
       skin,
       inline: decisions.inline,
       sendKey: prefs.sendKey,
-      autoSend: prefs.speech.autoSend && prefs.speech.mode !== 'off',
+      autoSend: prefs.speech.autoSend && prefs.speech.enabled,
       chat:
         opened && chat ? chatSnapshot(chat, editor, sessions, choices, voice.stage, items) : undefined,
     }
@@ -300,7 +300,7 @@ export function useDesktopAssistant(
     )
       return
     if (action === 'voice_toggle' || action === 'voice_down') {
-      if (!chat || prefs.speech.mode === 'off') return revealMain()
+      if (!chat || !prefs.speech.enabled) return revealMain()
       if (voice.stage === 'idle' && !opened) showChat()
       voice.toggle(chat, action === 'voice_down')
       return
@@ -317,7 +317,7 @@ export function useDesktopAssistant(
     }
     if (!action || typeof action !== 'object' || !chat || action.owner !== editor.owner) return
     if (!opened && action.command.kind !== 'decide' && action.command.kind !== 'answer') return
-    if (action.command.kind === 'mic' && prefs.speech.mode === 'off') await revealMain()
+    if (action.command.kind === 'mic' && !prefs.speech.enabled) await revealMain()
     handleChat(chat, editor, sessions, action, voice, (id) => {
       if (choices.includes(id)) select(id)
     })

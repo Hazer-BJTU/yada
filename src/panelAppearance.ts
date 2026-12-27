@@ -1,5 +1,11 @@
 import { useLayoutEffect } from 'react'
-import { applyTheme, type Preferences } from './Preferences'
+import type { Preferences } from './settings'
+
+export function applyTheme(value: string) {
+  document.documentElement.dataset.theme = value
+  document.documentElement.dataset.mode =
+    value === 'system' ? (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light') : value
+}
 
 export function panelAppearance(p: Preferences) {
   return {

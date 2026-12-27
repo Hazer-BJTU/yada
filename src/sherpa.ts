@@ -1,17 +1,8 @@
 import { Channel, invoke } from '@tauri-apps/api/core'
 import { Transcript, type Segment } from './transcript'
-import type { Speech } from './voice'
+import type { Speech } from './settings'
 
-export const asrDefaults = {
-  stream: '',
-  sense: '',
-  vad: '',
-  modelDir: '',
-  cpuDir: '',
-  cudaDir: '',
-  cudaEnv: '',
-}
-export type AsrOptions = typeof asrDefaults
+type AsrOptions = Speech['asr']
 export type ModelInfo = {
   id: string
   kind: 'stream' | 'sense' | 'vad'
@@ -44,9 +35,19 @@ export type EngineInfo = {
   running?: EngineStatus
 }
 export const engineInfo = (options: AsrOptions) => invoke<EngineInfo>('asr_info', { options })
+export async function validateSpeech(voice: Speech) {
+  if (!voice.enabled) return
+  const info = await engineInfo(voice.asr)
+  if (!info.helper) throw Error('缺少 asr/yada-asr.exe')
+  if (!info.cpu && !info.cuda) throw Error('请先指定 Sherpa-ONNX 运行库目录')
+  if (voice.device === 'cpu' && voice.asr.cpuDir && !info.cpu) throw Error(info.cpuError)
+  if (voice.device === 'auto' && voice.asr.cudaDir && !info.cuda) throw Error(info.cudaError)
+  if (voice.device === 'auto' && voice.asr.cudaEnv && info.envError) throw Error(info.envError)
+  if (!info.ready) throw Error('请先下载或导入选中的三个模型')
+}
 export function configureSpeech(options: Speech, probe = false) {
   return invoke<EngineStatus | null>('asr_configure', {
-    mode: options.mode === 'sherpa' ? options.device : 'off',
+    mode: options.enabled ? options.device : 'off',
     language: options.language,
     options: options.asr,
     probe,
@@ -93,10 +94,11 @@ export function streamSpeech(
   const input = (op: string, data?: string) => invoke<void>('asr_input', { id, op, data })
   function closeMic() {
     media.getTracks().forEach((track) => track.stop())
+    if (context.state === 'closed') return
     source.disconnect()
     node?.disconnect()
     node?.port.close()
-    if (context.state !== 'closed') void context.close()
+    void context.close()
   }
   function cancel() {
     if (!active) return
@@ -137,7 +139,7 @@ export function streamSpeech(
       started = true
       clearTimeout(warming)
       if (active) preview('')
-      if (!active) await input('cancel')
+      else await input('cancel')
     })
     .catch(error)
   function enqueue(frame: Int16Array | null) {

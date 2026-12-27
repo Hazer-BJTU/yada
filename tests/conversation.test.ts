@@ -461,7 +461,8 @@ test('companion receives only chat data and can answer a live question once', ()
     sent.filter((m) => m.op === 'answer'),
     [{ op: 'answer', session: 'desk', question: 'q', index: 1 }],
   )
-  assert.deepEqual(snapshot().busy, ['q'])
+  assert.equal(requests(view, [view.session])[0].busy, true)
+  assert.equal(Object.hasOwn(snapshot(), 'busy'), false)
 })
 
 test('child decisions must match the live parent, child, worker, run and untruncated prompt', () => {
@@ -511,6 +512,8 @@ test('child decisions must match the live parent, child, worker, run and untrunc
   dispatch({ ...decide, allow: false })
   assert.equal(snapshot().children.length, 0)
   child.subagent!.parent = 'desk'
+  assert.equal(snapshot().children.length, 0)
+  dispatch({ kind: 'details', show: true })
   assert.equal(snapshot().children.length, 1)
   const queued = requests(view, sessions)
   assert.equal(queued.length, 1)

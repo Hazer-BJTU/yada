@@ -1,7 +1,10 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useConversation } from './useConversation'
+import { outstanding } from './conversation'
 import { useVoice } from './voice'
-import { applyTheme, loadPreferences, PreferencesDialog, registerShortcuts } from './Preferences'
+import { PreferencesDialog, registerShortcuts } from './Preferences'
+import { loadPreferences } from './settings'
+import { applyTheme } from './panelAppearance'
 import { createRoot } from 'react-dom/client'
 import { getCurrentWindow } from '@tauri-apps/api/window'
 import {
@@ -331,7 +334,7 @@ function App() {
   }
   const taskBusy = !!(
     (current?.connected && !view?.ready) ||
-    view?.unsettled.some((job) => ['sending', 'forwarded', 'pending'].includes(job.status)) ||
+    view?.unsettled.some(outstanding) ||
     view?.run ||
     view?.questions.length ||
     view?.prompts.length ||

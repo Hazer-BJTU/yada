@@ -1,7 +1,7 @@
 import type { Session } from './api.ts'
 import type { Line } from './history.ts'
 
-export type Access = { observe: boolean; mouse: boolean; keyboard: boolean }
+type Access = { observe: boolean; mouse: boolean; keyboard: boolean }
 export const noAccess: Access = { observe: false, mouse: false, keyboard: false }
 
 export function nextName(base: string, existing: string[]) {

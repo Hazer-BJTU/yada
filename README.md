@@ -1,4 +1,4 @@
-# <img src="src-tauri/icons/icon.svg" width="44" height="44" align="middle" alt="" /> YADA · Yet Another Desktop Agent
+# <img src="src-tauri/icons/icon.svg" width="24" height="24" alt="" /> YADA · Yet Another Desktop Agent
 
 简体中文 · [English](README.en.md)
 
@@ -15,9 +15,7 @@ YADA 是连接本机 [Simplex](https://github.com/Hazer-BJTU/simplex-cpp) 的 Wi
 
 需要 Windows x64、WebView2、Visual C++ v14 x64 运行库，以及独立安装的 [Simplex Hub 和 Worker](https://github.com/Hazer-BJTU/simplex-cpp/blob/v1.5.3/docs/getting-started/installation.md#windows)（已验证 1.5.3）。按[上游说明](https://github.com/Hazer-BJTU/simplex-cpp/blob/v1.5.3/docs/deployment/hub.md)配置模型和凭据，运行 `simplex-hub.cmd`。准备好 [Tauri 2 Windows 环境](https://v2.tauri.app/start/prerequisites/)后，在仓库根目录依次运行 `npm ci`、`npm run build`。启动 `src-tauri/target/release/yada.exe`，保留旁边的 `asr/`。默认连接 `127.0.0.1:8800`，端口和可选的 `panel.token` 与 Hub 保持一致。
 
-## 本地听写（可选）
-
-### Sherpa-ONNX
+## Sherpa-ONNX 本地听写（可选）
 
 **不确定时选 CPU**，下载 `win-x64-shared-MD-Release-no-tts-lib` 即可。需要 NVIDIA 加速时，按推理环境中实际安装的 CUDA 运行库选择对应的 GPU 包，两种 GPU 包都需要 cuDNN 9。使用下方默认的 uv 命令时选 **CUDA 13**。
 
@@ -67,7 +65,5 @@ YADA 直接加载环境中的 DLL，无需激活环境或修改系统 `PATH`。�
 ### 模型权重
 
 Zipformer、SenseVoice 和 Silero VAD 可分别选择版本，由应用按需下载并校验 SHA-256，也可导入[模型清单](asr/models.json)中的原始文件。各版本独立保存在应用旁的 `models/asr/`，不可写时使用当前用户的数据目录。可用 `YADA_ASR_HOME` 自定义位置。升级后仍可使用原有的 `sherpa-v1/` 模型。
-
-另支持本地 `whisper-cli.exe` 和兼容 `/v1/audio/transcriptions` 的转写接口。
 
 应用图标改绘自 [Simplex 标志](https://github.com/Hazer-BJTU/simplex-cpp/blob/v1.5.3/assets/simplex-logo-v4.svg)（[MIT 许可](src-tauri/icons/LICENSE.txt)）。默认桌宠由 AI 生成。[鲸鱼娘素材及来源](artwork/deepseek-whale/CREDITS.txt) · CC BY-NC-SA 4.0。

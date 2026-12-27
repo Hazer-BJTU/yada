@@ -1,5 +1,5 @@
 import type { Session } from './api.ts'
-import type { Conversation } from './conversation.ts'
+import { outstanding, type Conversation } from './conversation.ts'
 import type { Dictation } from './voice.ts'
 import type { Choice } from './turnOptions.ts'
 import type { Boundary } from './history.ts'
@@ -18,7 +18,7 @@ export type ChatCommand =
   | { kind: 'select'; id: string }
 
 export type ChatEvent = { owner: string; target: string; command: ChatCommand }
-export type Editor = { owner: string; serial: number; details?: boolean }
+type Editor = { owner: string; serial: number; details?: boolean }
 
 // Only presentation data crosses into the conversation window. The main window
 // owns the Hub subscription, credentials, recording and per-session memory.
@@ -30,35 +30,20 @@ export function chatSnapshot(
   voice: Dictation['stage'],
   items = requests(view, sessions),
 ) {
-  const {
-    id,
-    worker,
-    session,
-    run,
-    target,
-    action,
-    pending,
-    cancelling,
-    warning,
-    error,
-    plan,
-    unsettled,
-    mem,
-  } = view
-  const children = childSessions(sessions, id).map((c) => ({
-    id: c.session_id,
-    lifecycle: c.subagent?.lifecycle,
-    health: c.subagent?.health,
-  }))
-  const busy = items
-    .filter((item) => item.busy)
-    .map((item) => (item.kind === 'tool' ? item.prompt.confirmation_id : item.question.question_id))
+  const { id, session, run, target, action, pending, cancelling, warning, error, plan, unsettled, mem } =
+    view
+  const children = editor.details
+    ? childSessions(sessions, id).map((c) => ({
+        id: c.session_id,
+        lifecycle: c.subagent?.lifecycle,
+        health: c.subagent?.health,
+      }))
+    : []
   const menu = mem.options.menu
   return {
     ...editor,
     choices,
     id,
-    worker,
     run,
     target,
     action,
@@ -74,14 +59,17 @@ export function chatSnapshot(
     plan: editor.details ? plan : '',
     attention: items.length,
     queued: editor.details
-      ? unsettled.filter((job) => job.status === 'pending').slice(-view.historyLimit)
+      ? unsettled
+          .filter((job) => job.status === 'pending')
+          .slice(-view.historyLimit)
+          .map(({ request, text }) => ({ request, text }))
       : [],
     unsettled: unsettled
-      .filter((job) => !['pending', 'sending', 'forwarded'].includes(job.status))
-      .slice(-view.historyLimit),
+      .filter((job) => !outstanding(job))
+      .slice(-view.historyLimit)
+      .map(({ request, text, status, reason }) => ({ request, text, status, reason })),
     voice,
     children,
-    busy,
     connected: session.connected,
     model: menu.model.value || session.spec.model || session.spec.workerConfig,
     menu,

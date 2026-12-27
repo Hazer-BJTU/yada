@@ -48,7 +48,7 @@ function readPreference(): Preference {
 const Appearance = createContext({ ...initial, open: () => {}, setFloating: (_visible: boolean) => {} })
 export const useAppearance = () => useContext(Appearance)
 
-export function PoseArtwork({ portrait, style, pose }: { portrait: Portrait; style: Style; pose: Pose }) {
+function PoseArtwork({ portrait, style, pose }: { portrait: Portrait; style: Style; pose: Pose }) {
   const frame = frameFor(portrait.layout[style], pose)
   const src = pose === 'idle' ? portrait[style] : portrait.poses[style]
   const crop = {

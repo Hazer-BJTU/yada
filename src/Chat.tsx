@@ -152,7 +152,7 @@ function TurnControls({ view, dispatch, fail }: Props & { fail: (e: string) => v
 }
 
 function Message({ line, enter }: { line: Line; enter: boolean }) {
-  const [animate, finish] = useState(
+  const [animate, setAnimate] = useState(
     () =>
       enter &&
       document.documentElement.dataset.motion === 'on' &&
@@ -161,7 +161,7 @@ function Message({ line, enter }: { line: Line; enter: boolean }) {
   return (
     <div
       className={'message ' + line.role + (animate ? ' enter' : '')}
-      onAnimationEnd={() => finish(false)}
+      onAnimationEnd={() => setAnimate(false)}
     >
       {line.batch && line.batch > 1 ? (
         <small className="receipt">已合入本轮 · {line.batch} 条</small>
@@ -170,7 +170,7 @@ function Message({ line, enter }: { line: Line; enter: boolean }) {
     </div>
   )
 }
-export const voiceLabels = {
+const voiceLabels = {
   idle: '语音输入',
   requesting: '等待麦克风',
   recording: '停止并转写',
@@ -431,29 +431,25 @@ export default function Chat({
                   {j.reason ? ' · ' + j.reason : ''}
                 </small>
                 <div className="grow" />
-                {!['sending', 'forwarded', 'pending'].includes(j.status) && (
-                  <>
-                    {j.text && !sending && (
-                      <button
-                        className="icon"
-                        title="放回草稿"
-                        onClick={() => {
-                          edit(draft + (draft ? '\n' : '') + j.text)
-                          dispatch({ kind: 'dismiss', request: j.request })
-                        }}
-                      >
-                        <Undo2 />
-                      </button>
-                    )}
-                    <button
-                      className="icon"
-                      title="移除此提示"
-                      onClick={() => dispatch({ kind: 'dismiss', request: j.request })}
-                    >
-                      <X />
-                    </button>
-                  </>
+                {j.text && !sending && (
+                  <button
+                    className="icon"
+                    title="放回草稿"
+                    onClick={() => {
+                      edit(draft + (draft ? '\n' : '') + j.text)
+                      dispatch({ kind: 'dismiss', request: j.request })
+                    }}
+                  >
+                    <Undo2 />
+                  </button>
                 )}
+                <button
+                  className="icon"
+                  title="移除此提示"
+                  onClick={() => dispatch({ kind: 'dismiss', request: j.request })}
+                >
+                  <X />
+                </button>
               </div>
               <div>{j.text || '其他面板的追加消息'}</div>
             </div>

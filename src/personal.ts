@@ -2,45 +2,38 @@ import { useEffect, useState } from 'react'
 import type { Pose } from './activity'
 
 export type Pictures = Partial<Record<Pose, string>>
-const database = 'companion-pictures'
-export const readSet = (version: string) =>
-  new Promise<Pictures>((resolve, reject) => {
-    const open = indexedDB.open(database, 1)
+function pictureRequest<T>(
+  mode: 'readonly' | 'readwrite',
+  request: (store: IDBObjectStore) => IDBRequest<T>,
+) {
+  return new Promise<T>((resolve, reject) => {
+    const open = indexedDB.open('companion-pictures', 1)
     open.onupgradeneeded = () => open.result.createObjectStore('art')
     open.onerror = () => reject(Error('无法打开本机图片库'))
     open.onsuccess = () => {
       const db = open.result
-      const tx = db.transaction('art', 'readonly')
-      const get = tx.objectStore('art').get('current')
-      tx.oncomplete = () => {
+      try {
+        const tx = db.transaction('art', mode)
+        const pending = request(tx.objectStore('art'))
+        tx.oncomplete = () => resolve(pending.result)
+        tx.onabort = () =>
+          reject(Error(mode === 'readonly' ? '图片读取失败' : '图片保存失败，请检查磁盘空间'))
+      } catch (e) {
+        reject(e)
+      } finally {
         db.close()
-        resolve(get.result?.version === version ? get.result.pictures : {})
-      }
-      tx.onabort = () => {
-        db.close()
-        reject(Error('图片读取失败'))
-      }
-    }
-  })
-export const saveSet = (version: string, pictures: Pictures) =>
-  new Promise<void>((resolve, reject) => {
-    const open = indexedDB.open(database, 1)
-    open.onupgradeneeded = () => open.result.createObjectStore('art')
-    open.onerror = () => reject(Error('无法打开本机图片库'))
-    open.onsuccess = () => {
-      const db = open.result
-      const tx = db.transaction('art', 'readwrite')
-      tx.objectStore('art').put({ version, pictures }, 'current')
-      tx.oncomplete = () => {
-        db.close()
-        resolve()
-      }
-      tx.onabort = () => {
-        db.close()
-        reject(Error('图片保存失败，请检查磁盘空间'))
       }
     }
   })
+}
+async function readSet(version: string): Promise<Pictures> {
+  const entry = await pictureRequest('readonly', (store) => store.get('current'))
+  return entry?.version === version ? entry.pictures : {}
+}
+export async function saveSet(version: string, pictures: Pictures) {
+  await pictureRequest('readwrite', (store) => store.put({ version, pictures }, 'current'))
+}
+
 export function usePictures(version: string) {
   const [data, set] = useState<Pictures>({})
   useEffect(() => {

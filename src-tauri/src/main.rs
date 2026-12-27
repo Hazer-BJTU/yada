@@ -8,7 +8,6 @@ mod hub;
 mod layered;
 mod portrait;
 mod speech;
-mod voice;
 
 fn main() {
     tauri::Builder::default()
@@ -28,7 +27,6 @@ fn main() {
             bubble::paint_bubble,
             bubble::hide_bubble,
             desktop::set_shortcuts,
-            voice::transcribe,
             speech::asr_info,
             speech::assets::asr_install,
             speech::assets::asr_cancel_install,

@@ -21,7 +21,7 @@ import {
   rememberPosition,
   type PortraitPosition,
 } from './windowLayout'
-import type { Preferences } from './Preferences'
+import type { Preferences } from './settings'
 
 const win = getCurrentWindow()
 type Portrait = (typeof portraits)[number]

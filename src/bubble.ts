@@ -21,7 +21,7 @@ export type BubbleKind =
 export type BubbleLine = { kind: BubbleKind; text: string; dots?: boolean; until?: number }
 export type BubbleOptions = { bubbleMode: string; bubblePrivacy: boolean }
 export type Cue = BubbleLine & { until: number; action?: ActionHint }
-export type ActionHint = {
+type ActionHint = {
   kind: BubbleKind
   detail: string
   count: number
@@ -122,7 +122,7 @@ function tool(call: unknown, privacy: boolean): Pick<ActionHint, 'kind' | 'detai
       return { kind: 'tool', detail: '' }
   }
 }
-export function actionPreview(
+function actionPreview(
   data: unknown,
   last: ActionHint | undefined,
   at: number,

@@ -11,7 +11,7 @@ import {
   type InstallProgress,
   type ModelInfo,
 } from './sherpa'
-import type { Speech } from './voice'
+import { languages, type Speech } from './settings'
 
 const stages = { stream: '流式预览', sense: '分段校正', vad: '语音分段' }
 const folders = {
@@ -22,13 +22,27 @@ const folders = {
 }
 type Folder = keyof typeof folders
 
-export function SpeechSettings({
-  voice,
-  change,
-}: {
-  voice: Speech
-  change: (value: Partial<Speech>) => void
-}) {
+type Props = { voice: Speech; change: (value: Partial<Speech>) => void }
+
+export function SpeechSettings({ voice, change }: Props) {
+  return (
+    <>
+      <h3>语音输入</h3>
+      <label className="toggle">
+        启用本地听写（Sherpa-ONNX）
+        <input
+          type="checkbox"
+          role="switch"
+          checked={voice.enabled}
+          onChange={(e) => change({ enabled: e.target.checked })}
+        />
+      </label>
+      {voice.enabled && <EngineSettings voice={voice} change={change} />}
+    </>
+  )
+}
+
+function EngineSettings({ voice, change }: Props) {
   const options = voice.asr
   const [info, setInfo] = useState<EngineInfo>()
   const [progress, report] = useState<InstallProgress & { id: string }>()
@@ -115,6 +129,20 @@ export function SpeechSettings({
   const hint = { cpuDir: info?.cpu, cudaDir: info?.cuda, cudaEnv: info?.venv, modelDir: info?.modelDir }
   return (
     <div className="speech-settings">
+      <label>
+        识别语言
+        <select
+          value={voice.language}
+          disabled={busy}
+          onChange={(e) => change({ language: e.target.value })}
+        >
+          {Object.entries(languages).map(([value, label]) => (
+            <option key={value} value={value}>
+              {label}
+            </option>
+          ))}
+        </select>
+      </label>
       <label htmlFor="speech-device">实时识别设备</label>
       <div className="path">
         <select
@@ -275,6 +303,21 @@ export function SpeechSettings({
         })}
       <small>
         模型分别安装，保存后使用所选版本。GPU 预览的显存预算为 500 MB，分段校正在 CPU 上执行。
+      </small>
+      <label className="toggle">
+        转写完成后直接发送
+        <input
+          type="checkbox"
+          role="switch"
+          checked={voice.autoSend}
+          onChange={(e) => change({ autoSend: e.target.checked })}
+        />
+      </label>
+      <small>
+        {voice.autoSend
+          ? '停止听写后发送本次语音，保留已有草稿。任务进行中将追加，目标变化时转为草稿。'
+          : '停止听写后将结果写入草稿。'}
+        按 Esc 取消听写。
       </small>
       {error && (
         <small role="alert" className="error">

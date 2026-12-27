@@ -203,7 +203,7 @@ export function clearDecisionPosition() {
 }
 
 export type Side = 'left' | 'right' | 'above' | 'below'
-export type Placement = { bounds: Rect; side: Side | 'free' }
+type Placement = { bounds: Rect; side: Side | 'free' }
 export function decisionLayout(
   screens: Screen[],
   chat: Rect | undefined,

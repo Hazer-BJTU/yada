@@ -28,14 +28,13 @@ export function parts(value: unknown): string {
     .join('')
 }
 
-export type PageCursor = { start: number; step: number; cursor?: HistoryInputCursor }
-export const beginning = (): PageCursor => ({ start: 0, step: 0 })
+type PageCursor = { start: number; step: number; cursor?: HistoryInputCursor }
 
 export class History {
   revision?: number
   total = 0
   lines: Line[] = []
-  next: PageCursor = beginning()
+  next: PageCursor = { start: 0, step: 0 }
   private firstTurn = 0
   private endTurn?: number
   private tail: Line[] = []

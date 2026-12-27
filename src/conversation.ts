@@ -4,9 +4,9 @@ import { History, parts } from './history.ts'
 import type { Line, Boundary } from './history.ts'
 import { TurnOptions, type Choice } from './turnOptions.ts'
 
-export type Envelope = NonNullable<Frame['envelope']>
+type Envelope = NonNullable<Frame['envelope']>
 type Transport = (op: string, fields: Record<string, unknown>) => Promise<void>
-export type DeliveryState =
+type DeliveryState =
   | 'sending'
   | 'forwarded'
   | 'pending'
@@ -23,7 +23,7 @@ export const deliveryLabels: Record<DeliveryState, string> = {
   cancelled: '已取消',
   unknown: '结果待核对',
 }
-export type Delivery = {
+type Delivery = {
   request: string
   worker: string
   run: string
@@ -31,7 +31,7 @@ export type Delivery = {
   status: DeliveryState
   reason?: string
 }
-export type Tool = { name: string; id: string; args: unknown; result?: string }
+type Tool = { name: string; id: string; args: unknown; result?: string }
 export type Memory = {
   draft: string
   deliveries: Delivery[]
@@ -46,7 +46,7 @@ export const memory = (scope?: string): Memory => ({
   tools: [],
   options: new TurnOptions(scope),
 })
-const outstanding = (job: Delivery) => ['sending', 'forwarded', 'pending'].includes(job.status)
+export const outstanding = (job: Delivery) => ['sending', 'forwarded', 'pending'].includes(job.status)
 const token = () => crypto.randomUUID()
 
 // One owner for an active subscription, even when the settings page or floating editor is open.

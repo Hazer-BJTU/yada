@@ -1,6 +1,6 @@
 import type { PayloadOptions } from '@hazer-bjtu/simplex-hub/ui'
 
-export const approvalModes = ['ask', 'deny', 'approve'] as const
+const approvalModes = ['ask', 'deny', 'approve'] as const
 type Approval = (typeof approvalModes)[number]
 export type ChoiceKey = 'model' | 'reasoning_effort' | 'approval'
 export type Choice = { field: ChoiceKey; value: string }

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { invoke } from '@tauri-apps/api/core'
-import type { Preferences } from './Preferences'
+import type { Preferences } from './settings'
 import type { BubbleLine } from './bubble'
 import { type Rect, type PortraitPosition } from './windowLayout'
 import { panelAppearance } from './panelAppearance'

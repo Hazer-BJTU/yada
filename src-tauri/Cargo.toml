@@ -9,13 +9,12 @@ publish = false
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
-base64 = "0.22"
 tauri = { version = "2", features = ["tray-icon"] }
 tauri-plugin-global-shortcut = "2"
 tauri-plugin-dialog = "2"
 futures-util = "0.3"
 json_comments = "0.2"
-reqwest = { version = "0.12", default-features = false, features = ["json", "multipart", "native-tls"] }
+reqwest = { version = "0.12", default-features = false, features = ["json", "native-tls"] }
 tempfile = "3"
 uuid = { version = "1", features = ["v4"] }
 serde = { version = "1", features = ["derive"] }

@@ -13,7 +13,7 @@ import {
   type Side,
 } from './windowLayout'
 import type { DecisionView, PopupView } from './decisions'
-import type { Preferences } from './Preferences'
+import type { Preferences } from './settings'
 
 const win = getCurrentWindow()
 
