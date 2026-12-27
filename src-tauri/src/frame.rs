@@ -1,8 +1,12 @@
 //! Keep the borderless WebViews free of non-client chrome. Tao can write
 //! the native caption back on show, topmost and mouse pass-through changes.
-use tauri::WebviewWindow;
+use std::cell::RefCell;
+use tauri::{Emitter, Manager, WebviewWindow};
+thread_local! {
+    static DECISION: RefCell<Option<tauri::AppHandle>> = const { RefCell::new(None) };
+}
 use windows_sys::Win32::{
-    Foundation::{HWND, LPARAM, LRESULT, WPARAM},
+    Foundation::{HWND, LPARAM, LRESULT, RECT, WPARAM},
     Graphics::Dwm::{DWMWA_BORDER_COLOR, DWMWA_COLOR_NONE, DwmSetWindowAttribute},
     UI::{
         Shell::{DefSubclassProc, RemoveWindowSubclass, SetWindowSubclass},
@@ -31,13 +35,35 @@ unsafe extern "system" fn frame_proc(
     popup: usize,
 ) -> LRESULT {
     // SAFETY: WM_STYLECHANGING supplies a writable STYLESTRUCT for this call.
-    // The subclass data is a boolean flag, with no borrowed Rust state.
+    // The subclass data is a window role, with no borrowed Rust state.
     unsafe {
         if msg == WM_STYLECHANGING && lp != 0 {
             let styles = &mut *(lp as *mut STYLESTRUCT);
             styles.styleNew = without_frame(wp as i32, styles.styleNew, popup != 0);
         }
+        if popup == 2 && msg == WM_EXITSIZEMOVE {
+            let mut bounds = RECT::default();
+            if GetWindowRect(hwnd, &mut bounds) != 0 {
+                DECISION.with(|state| {
+                    if let Some(app) = state.borrow().as_ref() {
+                        let _ = app.emit_to(
+                            "main",
+                            "decision-dragged",
+                            [
+                                bounds.left,
+                                bounds.top,
+                                bounds.right - bounds.left,
+                                bounds.bottom - bounds.top,
+                            ],
+                        );
+                    }
+                });
+            }
+        }
         if msg == WM_NCDESTROY {
+            if popup == 2 {
+                DECISION.with(|state| state.replace(None));
+            }
             RemoveWindowSubclass(hwnd, Some(frame_proc), id);
         }
         DefSubclassProc(hwnd, msg, wp, lp)
@@ -47,11 +73,19 @@ unsafe extern "system" fn frame_proc(
 // Installed once per window on its owning GUI thread, before the first layout.
 pub fn install(window: &WebviewWindow) -> Result<(), Box<dyn std::error::Error>> {
     let hwnd = window.hwnd()?.0;
-    let popup = window.label() == "conversation";
+    let role = match window.label() {
+        "decision" => {
+            DECISION.with(|state| state.replace(Some(window.app_handle().clone())));
+            2
+        }
+        "conversation" => 1,
+        _ => 0,
+    };
+    let popup = role != 0;
     // SAFETY: All calls use the live Tauri HWND on the UI thread. DWM copies
     // the color during the call. Older Windows versions may ignore it.
     unsafe {
-        if SetWindowSubclass(hwnd, Some(frame_proc), 1, usize::from(popup)) == 0 {
+        if SetWindowSubclass(hwnd, Some(frame_proc), 1, role) == 0 {
             return Err("不能设置无边框窗口".into());
         }
         for index in [GWL_STYLE, GWL_EXSTYLE] {

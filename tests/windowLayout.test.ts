@@ -2,6 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
   chatLayout,
+  decisionLayout,
   portraitLayout,
   readPosition,
   rememberPosition,
@@ -18,6 +19,56 @@ const left: Screen = {
   workArea: { position: { x: -1920, y: -350 }, size: { width: 1920, height: 1030 } },
 }
 const screens = [main, left]
+
+test('approvals tile beside the chat or the portrait and avoid obscuring either', () => {
+  const chat = { x: 800, y: 180, width: 660, height: 780 }
+  const right = decisionLayout(screens, chat, undefined, undefined, 240)!
+  assert.equal(right.side, 'right')
+  assert.deepEqual(right.bounds, { x: 1475, y: 180, width: 549, height: 360 })
+  const pet = { x: 1550, y: 300, width: 234, height: 363 }
+  const other = decisionLayout(screens, chat, pet, undefined, 240)!
+  assert.equal(other.side, 'left')
+  assert.equal(other.bounds.x + other.bounds.width, 785)
+  const hidden = decisionLayout(screens, undefined, pet, undefined, 240)!
+  assert.equal(hidden.bounds.y + hidden.bounds.height, pet.y + pet.height)
+  assert.equal(hidden.bounds.x, pet.x + pet.width + 15)
+})
+
+test('approvals use vertical space on narrow displays, then reuse the chat when no side fits', () => {
+  const small = [
+    { scaleFactor: 1, workArea: { position: { x: 0, y: 28 }, size: { width: 750, height: 700 } } },
+  ]
+  const chat = { x: 140, y: 28, width: 440, height: 480 }
+  assert.deepEqual(decisionLayout(small, chat, undefined, undefined, 700), {
+    side: 'below',
+    bounds: { x: 140, y: 518, width: 366, height: 210 },
+  })
+  const low = { ...chat, y: 248 }
+  assert.equal(decisionLayout(small, low, undefined, undefined, 250)?.side, 'above')
+  assert.equal(decisionLayout(small, { ...chat, y: 130 }, undefined, undefined, 250), undefined)
+  assert.equal(
+    decisionLayout(small, low, { x: 150, y: 36, width: 120, height: 190 }, undefined, 220),
+    undefined,
+  )
+})
+
+test('detaching, snapping back and unplugging the second monitor respect its DPI and origin', () => {
+  const chat = { x: -1250, y: -200, width: 550, height: 700 }
+  const leftDock = decisionLayout(screens, chat, undefined, undefined, 1200, 'left')!
+  assert.equal(leftDock.side, 'left')
+  assert.deepEqual(leftDock.bounds, { x: -1721, y: -200, width: 458, height: 600 })
+  const drop = { ...leftDock.bounds, x: -1712, y: -211 }
+  assert.deepEqual(decisionLayout(screens, chat, undefined, undefined, 1200, undefined, drop), leftDock)
+  assert.equal(
+    decisionLayout(screens, chat, undefined, undefined, 1200, undefined, { ...drop, x: -1580 }),
+    undefined,
+  )
+  assert.equal(decisionLayout(screens, undefined, undefined, undefined, 1200, undefined, drop), undefined)
+  assert.deepEqual(decisionLayout([main], chat, undefined, drop, 250), {
+    side: 'free',
+    bounds: { x: 0, y: 0, width: 549, height: 375 },
+  })
+})
 
 test('the first chat opens on the roomier side without changing the portrait', () => {
   for (const [x, side] of [

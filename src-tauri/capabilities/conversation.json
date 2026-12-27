@@ -1,7 +1,7 @@
 {
   "identifier": "conversation",
-  "description": "Move the conversation and exchange chat events with the main controller.",
-  "windows": ["conversation"],
+  "description": "Position the floating chat and approvals and exchange events with the main controller.",
+  "windows": ["conversation", "decision"],
   "permissions": [
     "core:window:allow-start-dragging",
     "core:window:allow-current-monitor",

@@ -3,7 +3,7 @@ export type Screen = {
   scaleFactor: number
   workArea: { position: { x: number; y: number }; size: { width: number; height: number } }
 }
-type Role = 'portrait' | 'conversation'
+type Role = 'portrait' | 'conversation' | 'decision'
 
 const key = (role: Role) => 'desktop.position.' + role
 export function readPosition(role: Role, reset: number): Rect | undefined {
@@ -103,4 +103,99 @@ export function chatLayout(
   const roomRight = work.x + work.width - portrait.x - portrait.width
   const x = roomLeft >= roomRight ? portrait.x - gap - width : portrait.x + portrait.width + gap
   return fit({ x, y: portrait.y + portrait.height - height, width, height }, work)
+}
+
+export function clearDecisionPosition() {
+  try {
+    localStorage.removeItem(key('decision'))
+  } catch {
+    /* In-memory placement remains available. */
+  }
+}
+
+export type Side = 'left' | 'right' | 'above' | 'below'
+export type Placement = { bounds: Rect; side: Side | 'free' }
+export function decisionLayout(
+  screens: Screen[],
+  chat: Rect | undefined,
+  portrait: Rect | undefined,
+  free: Rect | undefined,
+  height: number,
+  preferred?: Side,
+  drop?: Rect,
+): Placement | undefined {
+  const anchor = chat ?? portrait
+  const screen = display(screens, free ?? anchor)
+  const work = area(screen),
+    dpi = screen.scaleFactor
+  const px = (n: number) => Math.round(n * dpi)
+  const gap = px(10)
+  const width = Math.min(px(366), work.width)
+  const h = Math.min(px(clamp(height, 190, 480)), work.height)
+  if (free) return { side: 'free', bounds: fit({ ...free, width, height: h }, work) }
+  if (drop && !anchor) return undefined
+  if (!anchor)
+    return {
+      side: 'free',
+      bounds: fit(
+        { x: work.x + work.width - width - gap, y: work.y + work.height - h - gap, width, height: h },
+        work,
+      ),
+    }
+
+  // Shrink to the available side before considering a different axis.
+  // Work areas and anchors stay in physical pixels even on secondary monitors.
+  const candidates: { side: Side; bounds: Rect; score: number }[] = []
+  for (const side of ['right', 'left', 'below', 'above'] as const) {
+    const horizontal = side === 'right' || side === 'left'
+    const room =
+      side === 'right'
+        ? work.x + work.width - anchor.x - anchor.width - gap
+        : side === 'left'
+          ? anchor.x - work.x - gap
+          : side === 'above'
+            ? anchor.y - work.y - gap
+            : work.y + work.height - anchor.y - anchor.height - gap
+    const w = horizontal ? Math.min(room, width) : width
+    const size = horizontal ? h : Math.min(room, h)
+    if (w < px(300) || size < px(184)) continue
+    const x =
+      side === 'right' ? anchor.x + anchor.width + gap : side === 'left' ? anchor.x - w - gap : anchor.x
+    const y =
+      side === 'below'
+        ? anchor.y + anchor.height + gap
+        : side === 'above'
+          ? anchor.y - size - gap
+          : chat
+            ? anchor.y
+            : anchor.y + anchor.height - size
+    const bounds = fit({ x, y, width: w, height: size }, work)
+    if (overlap(bounds, anchor)) continue
+    const covered = portrait ? overlap(bounds, portrait) : 0
+    const score =
+      (covered ? 1000 + covered / (w * size) : 0) +
+      (side === preferred ? -100 : 0) +
+      (horizontal ? 0 : 20) +
+      (1 - (w * size) / (width * h)) * 10
+    if (drop) {
+      const dx = Math.abs(drop.x - bounds.x),
+        dy = Math.abs(drop.y - bounds.y)
+      const edge =
+        side === 'left'
+          ? Math.abs(drop.x + drop.width - bounds.x - w)
+          : side === 'above'
+            ? Math.abs(drop.y + drop.height - bounds.y - size)
+            : horizontal
+              ? dx
+              : dy
+      if (edge > px(20) || (horizontal ? dy : dx) > px(64)) continue
+    }
+    candidates.push({ side, bounds, score })
+  }
+  const best = candidates.sort((a, b) => a.score - b.score)[0]
+  if (best && (!chat || !portrait || !overlap(best.bounds, portrait)))
+    return { side: best.side, bounds: best.bounds }
+  // No clear space next to chat: use its existing surface, never stack windows.
+  if (chat || drop) return undefined
+  return { side: 'free', bounds: fit({ x: work.x + gap, y: work.y + gap, width, height: h }, work) }
 }

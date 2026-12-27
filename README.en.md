@@ -5,6 +5,7 @@
 YADA is a Windows desktop assistant for a local [Simplex](https://github.com/Hazer-BJTU/simplex-cpp) Hub. The floating chat and desktop companion move independently. The companion supports custom artwork and changes poses while thinking, running tools or waiting for approval.
 
 - Manage local sessions, models and tools. Review history, add instructions to a running task and approve tool calls.
+- Read Markdown replies, copy code and browse chat history by page. Customize the floating chat’s theme, opacity and text size. Approvals and questions share a separate window that docks alongside the chat.
 - Choose from the models and reasoning levels your provider offers, and set tool approvals per session (ask, deny or approve). Changes apply to the next task. Follow-up messages keep the running task’s settings.
 - Use subprocesses, subagents and [desktop control](https://github.com/Hazer-BJTU/simplex-cpp/blob/v1.5.3/docs/deployment/computer-use.md) through Simplex, with separate permissions for screenshots, mouse and keyboard.
 - Dictate in English or Chinese with live previews, automatic segmentation and global shortcuts.

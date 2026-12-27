@@ -35,8 +35,10 @@ import { changeDesktop, noAccess, transitioning } from './sessionSettings'
 import { SessionManager, StartPage } from './SessionManager'
 import { AppearanceButton, AppearanceProvider, Companion } from './Companion'
 import { ConversationWindow, useDesktopAssistant } from './Floating'
+import { DecisionWindow } from './Decision'
 import './style.css'
 import './desktop.css'
+import './panels.css'
 
 const win = getCurrentWindow()
 type Page = Kind | 'sessions'
@@ -67,7 +69,7 @@ function App() {
     (s) => s.kind !== 'headless' && catalog.launch.includes(s.spec?.launchConfig ?? ''),
   )
   const current = list.find((s) => s.session_id === active)
-  const view = useConversation(meta, current)
+  const view = useConversation(meta, current, preferences.messageLimit)
   const incoming = useRef<{ id: string; text: string } | null>(null)
   useLayoutEffect(() => {
     if (view && incoming.current?.id === view.id) {
@@ -754,8 +756,11 @@ function WindowControls() {
   )
 }
 const floating = win.label === 'conversation'
+if (floating || win.label === 'decision') document.documentElement.dataset.panel = win.label
 createRoot(document.getElementById('root')!).render(
-  floating ? (
+  win.label === 'decision' ? (
+    <DecisionWindow />
+  ) : floating ? (
     <ConversationWindow />
   ) : (
     <AppearanceProvider>

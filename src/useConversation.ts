@@ -7,7 +7,7 @@ import type { Memory } from './conversation'
 const noop = () => () => {}
 const zero = () => 0
 
-export function useConversation(meta: Meta | undefined, session: Session | undefined) {
+export function useConversation(meta: Meta | undefined, session: Session | undefined, limit: number) {
   const cache = useRef(new Map<string, Memory>())
   const id =
     session && meta
@@ -25,6 +25,12 @@ export function useConversation(meta: Meta | undefined, session: Session | undef
   }, [meta, id, worker, session?.connected])
   if (view && session) view.session = session
   useSyncExternalStore(view?.subscribe ?? noop, view?.snapshot ?? zero, zero)
+  useLayoutEffect(() => {
+    if (view && view.historyLimit !== limit) {
+      view.historyLimit = limit
+      view.latest()
+    }
+  }, [view, limit])
   useLayoutEffect(() => {
     if (!view) return
     const listen = (e: Event) => view.receive((e as CustomEvent<Frame>).detail)

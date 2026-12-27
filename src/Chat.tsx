@@ -6,6 +6,8 @@ import {
   Mic,
   Plus,
   PanelRight,
+  Bell,
+  ArrowDown,
   X,
   Undo2,
   Settings2,
@@ -16,7 +18,8 @@ import {
   ShieldCheck,
   RefreshCw,
 } from 'lucide-react'
-import type { OperatorQuestion, ConfirmationPrompt } from '@hazer-bjtu/simplex-hub/ui'
+import { Answer } from './Markdown'
+import type { Line } from './history'
 import { deliveryLabels } from './conversation'
 import type { ChatCommand, ChatSnapshot } from './companionChat'
 import type { ChoiceKey } from './turnOptions'
@@ -148,95 +151,25 @@ function TurnControls({ view, dispatch, fail }: Props & { fail: (e: string) => v
   )
 }
 
-function Question({ q, view, dispatch }: Props & { q: OperatorQuestion }) {
-  const [text, set] = useState('')
-  const disabled = view.busy.includes(q.question_id)
+function Message({ line, enter }: { line: Line; enter: boolean }) {
+  const [animate, finish] = useState(
+    () =>
+      enter &&
+      document.documentElement.dataset.motion === 'on' &&
+      !matchMedia('(prefers-reduced-motion: reduce)').matches,
+  )
   return (
-    <section className="prompt">
-      <strong>需要你回答</strong>
-      <p>{q.question}</p>
-      <div className="actions">
-        {q.options?.map((o, i) => (
-          <button
-            key={i}
-            disabled={disabled}
-            onClick={() => dispatch({ kind: 'answer', id: q.question_id, value: i })}
-          >
-            {o}
-          </button>
-        ))}
-      </div>
-      <form
-        className="row"
-        onSubmit={(e) => {
-          e.preventDefault()
-          if (text.trim()) dispatch({ kind: 'answer', id: q.question_id, value: text })
-        }}
-      >
-        <input
-          aria-label="填写回答"
-          value={text}
-          onChange={(e) => set(e.target.value)}
-          placeholder="也可以直接回答"
-        />
-        <button type="submit" disabled={!text.trim() || disabled}>
-          回答
-        </button>
-      </form>
-    </section>
+    <div
+      className={'message ' + line.role + (animate ? ' enter' : '')}
+      onAnimationEnd={() => finish(false)}
+    >
+      {line.batch && line.batch > 1 ? (
+        <small className="receipt">已合入本轮 · {line.batch} 条</small>
+      ) : null}
+      {line.role === 'assistant' ? <Answer text={line.text} /> : line.text}
+    </div>
   )
 }
-
-function Approval({
-  view,
-  dispatch,
-  worker,
-  prompt: p,
-  child,
-}: Props & {
-  worker?: string | null
-  prompt: ConfirmationPrompt
-  child?: boolean
-}) {
-  const verified = p.verified && p.state === 'awaiting-decision' && worker === p.worker_id
-  const disabled = !verified || view.busy.includes(p.confirmation_id)
-  function decide(allow: boolean) {
-    void dispatch({
-      kind: 'decide',
-      id: p.confirmation_id,
-      session: p.session_id,
-      run: p.run_id,
-      worker: p.worker_id,
-      allow,
-    })
-  }
-  return (
-    <section className="prompt approval">
-      <strong>
-        {child ? '子代理请求' : '工具请求'} · {p.call?.name || '未知工具'}
-      </strong>
-      <small>
-        {p.session_id} · {p.call?.security} · {verified ? '已核对 Worker' : '等待身份核对'}
-      </small>
-      <pre>{JSON.stringify(p.call?.arguments, null, 2)}</pre>
-      {p.arguments_truncated && <p>参数只显示了一部分，不能在这里批准。</p>}
-      <div className="row">
-        <div className="grow" />
-        <button disabled={disabled} onClick={() => decide(false)}>
-          拒绝
-        </button>
-        <button
-          className="primary"
-          disabled={disabled || !!p.arguments_truncated}
-          onClick={() => decide(true)}
-        >
-          仅允许这次
-        </button>
-      </div>
-    </section>
-  )
-}
-
 export const voiceLabels = {
   idle: '语音输入',
   requesting: '等待麦克风',
@@ -257,6 +190,14 @@ function Details({ view, close }: { view: ChatSnapshot; close: () => void }) {
       <small>
         {view.id} · {view.model}
       </small>
+      {view.queued.length > 0 && (
+        <>
+          <h3>等待合入本轮 · {view.pending}</h3>
+          {view.queued.map((job) => (
+            <pre key={job.request}>{job.text || '其他面板的追加消息'}</pre>
+          ))}
+        </>
+      )}
       {view.plan && (
         <>
           <h3>任务计划</h3>
@@ -283,13 +224,14 @@ function Details({ view, close }: { view: ChatSnapshot; close: () => void }) {
   )
 }
 
-export function Chat({
+export default function Chat({
   view,
   dispatch,
   focus,
   ctrlEnter,
   autoSend,
   preview,
+  showRequests,
   close,
   manage,
   drag,
@@ -298,21 +240,31 @@ export function Chat({
   ctrlEnter: boolean
   autoSend: boolean
   preview: string
+  showRequests: () => void
   close: () => void
   manage: () => void
   drag: () => void
 }) {
-  const [details, setDetails] = useState(false)
+  const details = view.details
+  const setDetails = (show: boolean) => void dispatch({ kind: 'details', show })
   const [draft, setDraft] = useState(view.draft)
   const [sending, setSending] = useState(false)
   const [error, fail] = useState('')
   const serial = useRef(view.serial)
   const field = useRef<HTMLTextAreaElement>(null)
   const viewport = useRef<HTMLDivElement>(null)
-  const follow = useRef(true)
-  const page = useRef<{ height: number; top: number; older: number } | undefined>(undefined)
-  const { status, lines, questions, prompts, children, voice, connected, unsettled: outbox } = view
-  const attention = prompts.length + questions.length + children.reduce((n, c) => n + c.prompts.length, 0)
+  const [paused, pause] = useState<{ lines: Line[]; live: number; older: boolean }>()
+  const autoScroll = useRef(false)
+  const last = useRef(view.lastLive)
+  const page = useRef(view.pageIndex)
+  const limit = useRef(view.limit)
+  const initial = useRef(true)
+  const { voice, connected, unsettled: outbox } = view
+  const reading = view.pageIndex > 0
+  const frozen = reading ? undefined : paused
+  const lines = frozen ? frozen.lines.slice(-view.limit) : view.lines
+  const tail = lines.at(-1)
+  const older = frozen?.older ?? view.hasOlder
   const steer = view.action === 'steer'
   const voiceHint = autoSend ? (steer ? '结束后追加语音' : '结束后发送语音') : '结束后写入草稿'
   const blocked = view.run && !steer
@@ -329,17 +281,42 @@ export function Chat({
   useLayoutEffect(() => {
     const el = viewport.current
     if (!el) return
-    if (page.current && view.older < page.current.older) {
-      el.scrollTop = page.current.top + el.scrollHeight - page.current.height
-      page.current = undefined
-    } else if (follow.current || attention) {
-      el.scrollTop = el.scrollHeight
+    const pageChange = page.current !== view.pageIndex || limit.current !== view.limit
+    const incoming = last.current < view.lastLive
+    last.current = view.lastLive
+    page.current = view.pageIndex
+    limit.current = view.limit
+    if (pageChange) pause(undefined)
+    if (pageChange || (!reading && !paused)) {
+      const smooth =
+        !initial.current &&
+        !pageChange &&
+        incoming &&
+        document.documentElement.dataset.motion === 'on' &&
+        !matchMedia('(prefers-reduced-motion: reduce)').matches
+      autoScroll.current = smooth
+      el.scrollTo({ top: el.scrollHeight, behavior: smooth ? 'smooth' : 'instant' })
     }
-  }, [lines.length, view.older, status, attention, outbox.length])
+    initial.current = false
+  }, [
+    view.pageIndex,
+    view.limit,
+    view.lastLive,
+    tail?.text,
+    lines.length,
+    outbox.length,
+    reading,
+    paused,
+  ])
+  function latest() {
+    pause(undefined)
+    if (reading) void dispatch({ kind: 'latest' })
+    else viewport.current?.scrollTo({ top: viewport.current.scrollHeight, behavior: 'instant' })
+  }
   function edit(text: string, kind: 'draft' | 'send' = 'draft') {
     setDraft(text)
     if (kind === 'send') {
-      follow.current = true
+      latest()
       setSending(true)
     }
     void dispatch({ kind, serial: ++serial.current, text }).catch(() => {
@@ -381,6 +358,17 @@ export function Chat({
             if (e.button === 0) drag()
           }}
         />
+        {view.attention > 0 && (
+          <button
+            className="review-badge"
+            aria-label={'待处理 ' + view.attention}
+            title="查看待处理请求"
+            onClick={showRequests}
+          >
+            <Bell />
+            {view.attention}
+          </button>
+        )}
         <button className="icon" title="任务详情" onClick={() => setDetails(true)}>
           <PanelRight />
         </button>
@@ -394,24 +382,33 @@ export function Chat({
       <div
         className="scroller transcript"
         ref={viewport}
+        onWheel={() => {
+          autoScroll.current = false
+        }}
+        onPointerDown={() => {
+          autoScroll.current = false
+        }}
         onScroll={(e) => {
           const el = e.currentTarget
-          follow.current = el.scrollHeight - el.scrollTop - el.clientHeight < 42
+          if (reading) return
+          if (el.scrollHeight - el.scrollTop - el.clientHeight < 12) {
+            autoScroll.current = false
+            if (paused && paused.live === view.lastLive) pause(undefined)
+          } else if (!autoScroll.current && !paused) {
+            pause({ lines: view.lines, live: view.lastLive, older: view.hasOlder })
+          }
         }}
       >
-        {view.older > 0 && (
+        {older && lines[0]?.at && (
           <button
-            className="link"
-            onClick={() => {
-              const el = viewport.current
-              if (el) page.current = { height: el.scrollHeight, top: el.scrollTop, older: view.older }
-              void dispatch({ kind: 'older' })
-            }}
+            className="link page-control"
+            disabled={view.loadingPage}
+            onClick={() => void dispatch({ kind: 'older', before: lines[0].at })}
           >
-            加载更早的 {Math.min(50, view.older)} 轮
+            {view.loadingPage ? '正在读取…' : '查看更早的消息'}
           </button>
         )}
-        {!lines.length && !attention && !outbox.length && (
+        {!lines.length && !outbox.length && !view.run && (
           <div className="welcome">
             <MessageSquare />
             <h2>{connected ? '有什么可以帮你？' : '会话已停止'}</h2>
@@ -419,84 +416,66 @@ export function Chat({
           </div>
         )}
         {lines.map((m, i) => (
-          <div key={i} className={'message ' + m.role}>
-            {m.batch && <small className="receipt">已合入本轮 · {m.batch} 条</small>}
-            {m.text}
-            {!!m.tools && (
-              <button className="tool-chip" onClick={() => setDetails(true)}>
-                {m.tools} 次工具调用 ↗
-              </button>
-            )}
-          </div>
-        ))}
-        {outbox.map((j) => (
-          <div className="delivery" key={j.request}>
-            <div className="row">
-              <small>
-                {deliveryLabels[j.status]}
-                {j.reason ? ' · ' + j.reason : ''}
-              </small>
-              <div className="grow" />
-              {!['sending', 'forwarded', 'pending'].includes(j.status) && (
-                <>
-                  {j.text && !sending && (
-                    <button
-                      className="icon"
-                      title="放回草稿"
-                      onClick={() => {
-                        edit(draft + (draft ? '\n' : '') + j.text)
-                        dispatch({ kind: 'dismiss', request: j.request })
-                      }}
-                    >
-                      <Undo2 />
-                    </button>
-                  )}
-                  <button
-                    className="icon"
-                    title="移除此提示"
-                    onClick={() => dispatch({ kind: 'dismiss', request: j.request })}
-                  >
-                    <X />
-                  </button>
-                </>
-              )}
-            </div>
-            <div>{j.text || '其他面板的追加消息'}</div>
-          </div>
-        ))}
-        {status && connected && (
-          <div className="thinking">
-            <span className="dot" />
-            {view.status}
-            {view.pending > 0 ? ' · 待合入 ' + view.pending + ' 条' : ''}
-          </div>
-        )}
-
-        {prompts.map((p) => (
-          <Approval
-            key={p.confirmation_id}
-            prompt={p}
-            view={view}
-            worker={view.worker}
-            dispatch={dispatch}
+          <Message
+            line={m}
+            key={m.live ? 'live:' + m.live : m.at ? m.at.turn + ':' + m.at.step : (m.source ?? i)}
+            enter={!reading && !paused && !!m.live && m.live > last.current}
           />
         ))}
-        {questions.map((q) => (
-          <Question key={q.question_id} q={q} view={view} dispatch={dispatch} />
-        ))}
-        {children.map((c) =>
-          c.prompts.map((p) => (
-            <Approval
-              child
-              key={p.confirmation_id}
-              prompt={p}
-              view={view}
-              worker={c.worker}
-              dispatch={dispatch}
-            />
-          )),
-        )}
+        {!reading &&
+          outbox.map((j) => (
+            <div className="delivery" key={j.request}>
+              <div className="row">
+                <small>
+                  {deliveryLabels[j.status]}
+                  {j.reason ? ' · ' + j.reason : ''}
+                </small>
+                <div className="grow" />
+                {!['sending', 'forwarded', 'pending'].includes(j.status) && (
+                  <>
+                    {j.text && !sending && (
+                      <button
+                        className="icon"
+                        title="放回草稿"
+                        onClick={() => {
+                          edit(draft + (draft ? '\n' : '') + j.text)
+                          dispatch({ kind: 'dismiss', request: j.request })
+                        }}
+                      >
+                        <Undo2 />
+                      </button>
+                    )}
+                    <button
+                      className="icon"
+                      title="移除此提示"
+                      onClick={() => dispatch({ kind: 'dismiss', request: j.request })}
+                    >
+                      <X />
+                    </button>
+                  </>
+                )}
+              </div>
+              <div>{j.text || '其他面板的追加消息'}</div>
+            </div>
+          ))}
       </div>
+      {(reading || (paused && paused.live !== view.lastLive)) && (
+        <div className="page-control row">
+          {view.pageIndex > 1 && (
+            <button
+              className="link"
+              disabled={view.loadingPage}
+              onClick={() => void dispatch({ kind: 'newer' })}
+            >
+              下一页
+            </button>
+          )}
+          <button className="link" onClick={latest}>
+            <ArrowDown />
+            {reading ? '回到最新' : '有新消息'}
+          </button>
+        </div>
+      )}
       {view.warning && <small className="chat-hint">{view.warning}</small>}
       {(error || view.error) && (
         <div className="notice error" role="alert">
@@ -546,7 +525,9 @@ export function Chat({
               !connected
                 ? '启动后可发送，草稿会保留'
                 : steer
-                  ? '补充当前任务的要求…'
+                  ? view.pending
+                    ? view.pending + ' 条待合入，可继续追加…'
+                    : '补充当前任务的要求…'
                   : blocked
                     ? '当前任务无法追加，草稿会保留'
                     : ctrlEnter

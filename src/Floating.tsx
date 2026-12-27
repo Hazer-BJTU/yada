@@ -1,27 +1,36 @@
-import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import {
+  lazy,
+  Suspense,
+  useEffect,
+  useEffectEvent,
+  useMemo,
+  useRef,
+  useState,
+  useLayoutEffect,
+} from 'react'
 import { invoke } from '@tauri-apps/api/core'
 import { availableMonitors, getCurrentWindow } from '@tauri-apps/api/window'
 import { chatLayout, portraitLayout, readPosition, rememberPosition, type Screen } from './windowLayout'
 import { usePortrait } from './portrait'
 import { describe, feed } from './api'
-import { Chat } from './Chat'
-import {
-  chatSnapshot,
-  childSessions,
-  handleChat,
-  type ChatSnapshot,
-  type ChatEvent,
-} from './companionChat'
+import { chatSnapshot, handleChat, type ChatSnapshot, type ChatEvent } from './companionChat'
 import type { Frame, Session } from './api'
 import { advance, resting, statusOf } from './activity'
 import { useAppearance } from './Companion'
 import type { Conversation } from './conversation'
-import { applyTheme, type Preferences } from './Preferences'
+import type { Preferences } from './Preferences'
+import { panelAppearance, usePanelAppearance, type PanelAppearance } from './panelAppearance'
+import { requests, type DecisionView } from './decisions'
+import { Decisions } from './Decision'
+import { useDecisions } from './useDecisions'
 import type { Dictation } from './voice'
 
 const win = getCurrentWindow()
 type Action =
   | 'ready'
+  | 'show_decision'
+  | 'close_decision'
+  | 'decision_failed'
   | 'hide'
   | 'toggle_pet'
   | 'shuffle'
@@ -43,7 +52,8 @@ type View = {
   resetPositions: number
   opened: boolean
   owner?: string
-  theme: string
+  skin: PanelAppearance
+  inline?: DecisionView
   sendKey: string
   autoSend: boolean
   chat?: ChatSnapshot
@@ -87,21 +97,20 @@ export function useDesktopAssistant(
 ) {
   const { floating, setFloating } = useAppearance()
   const phase = useStatus(chat?.session.connected ? chat.id : '')
-  const childWaiting = chat && childSessions(sessions, chat.id).some((c) => c.confirmations?.length)
-  const status = childWaiting ? 'waiting' : phase
+  const version = chat?.snapshot()
+  const items = useMemo(() => requests(chat, sessions), [chat, version, sessions])
+  const status = items.length ? 'waiting' : phase
   const [listening, setListening] = useState(false)
   const [expanded, expand] = useState(false)
   const [focus, setFocus] = useState(0)
   const editor = useMemo(() => ({ owner: crypto.randomUUID(), serial: 0 }), [chat?.mem])
-  const version = chat?.snapshot()
+
   const revision = useRef(0)
   const avoiding = !!(
     prefs.avoid &&
     chat?.run &&
     chat.session.computer_use?.access.observe &&
-    !chat.prompts.length &&
-    !chat.questions.length &&
-    !childWaiting &&
+    !items.length &&
     chat.mem.tools.some(
       (t) =>
         t.id.startsWith(chat.run + '/') &&
@@ -109,8 +118,22 @@ export function useDesktopAssistant(
         ['computer_observe', 'computer_act'].includes(t.name),
     )
   )
-  const shufflePose = usePortrait(status, chat?.pending ?? 0, avoiding, prefs, onError)
   const opened = !!(expanded && chat)
+  const shufflePose = usePortrait(status, chat?.pending ?? 0, avoiding, prefs, onError, items.length)
+  const skin = useMemo(() => panelAppearance(prefs), [prefs])
+  const review = useMemo(
+    () => ({ owner: editor.owner, items, target: chat?.target ?? '', skin, error: chat?.error ?? '' }),
+    [editor, items, skin, chat?.target, chat?.error],
+  )
+  const decisions = useDecisions(
+    review,
+    prefs,
+    opened,
+    floating && !avoiding,
+    () => expand(true),
+    onError,
+  )
+
   function showChat() {
     expand(true)
     setFocus((f) => f + 1)
@@ -129,10 +152,12 @@ export function useDesktopAssistant(
       chatWidth: prefs.chatWidth,
       chatHeight: prefs.chatHeight,
       initialPortraitScale: floating ? prefs.scale : undefined,
-      theme: prefs.theme,
+      skin,
+      inline: decisions.inline,
       sendKey: prefs.sendKey,
       autoSend: prefs.speech.autoSend && prefs.speech.mode !== 'off',
-      chat: opened && chat ? chatSnapshot(chat, editor, sessions, choices, voice.stage) : undefined,
+      chat:
+        opened && chat ? chatSnapshot(chat, editor, sessions, choices, voice.stage, items) : undefined,
     }
     return win.emitTo('conversation', 'conversation-view', view)
   })
@@ -142,6 +167,9 @@ export function useDesktopAssistant(
       await publish()
       return
     }
+    if (action === 'show_decision') return decisions.open()
+    if (action === 'close_decision') return decisions.close()
+    if (action === 'decision_failed') return decisions.recover()
     if (action === 'shuffle') return shufflePose()
     if (action === 'toggle_pet') return setFloating(!floating)
     if (action === 'hide') {
@@ -175,7 +203,8 @@ export function useDesktopAssistant(
       await revealMain()
       return
     }
-    if (!action || typeof action !== 'object' || !opened || !chat || action.owner !== editor.owner) return
+    if (!action || typeof action !== 'object' || !chat || action.owner !== editor.owner) return
+    if (!opened && action.command.kind !== 'decide' && action.command.kind !== 'answer') return
     if (action.command.kind === 'mic' && prefs.speech.mode === 'off') await revealMain()
     handleChat(chat, editor, sessions, action, voice, (id) => {
       if (choices.includes(id)) select(id)
@@ -200,7 +229,7 @@ export function useDesktopAssistant(
   }, [opened, editor.owner, voice.preview])
   useEffect(() => {
     if (listening) void publish().catch(report)
-  }, [listening, opened, version, chat, sessions, choiceKey, prefs, voice.stage, focus])
+  }, [listening, opened, version, chat, sessions, choiceKey, prefs, voice.stage, focus, decisions.inline])
   return { showChat, closeChat: () => expand(false) }
 }
 
@@ -211,6 +240,7 @@ async function revealMain() {
 }
 
 const request = (action: Action) => win.emitTo('main', 'companion-action', action)
+const Chat = lazy(() => import('./Chat'))
 
 export function ConversationWindow() {
   const [view, setView] = useState<View>()
@@ -246,7 +276,7 @@ export function ConversationWindow() {
       void binding.then((off) => off())
     }
   }, [])
-  const { opened, chatWidth, chatHeight, resetPositions, theme, focus } = view ?? {}
+  const { opened, chatWidth, chatHeight, resetPositions, focus } = view ?? {}
   const initialNeighbor = useEffectEvent((screens: Screen[], reset: number) => {
     if (!view?.initialPortraitScale) return
     return (
@@ -254,9 +284,7 @@ export function ConversationWindow() {
       portraitLayout(screens, undefined, view.initialPortraitScale).bounds
     )
   })
-  useLayoutEffect(() => {
-    if (theme) applyTheme(theme)
-  }, [theme])
+  usePanelAppearance(view?.skin)
   useEffect(() => {
     let timer: number | undefined
     let serial = 0
@@ -264,17 +292,11 @@ export function ConversationWindow() {
       const reset = storedReset.current
       const move = ++serial
       void win.outerSize().then((size) => {
-        if (move === serial && storedReset.current === reset)
-          rememberPosition(
-            'conversation',
-            {
-              x: payload.x,
-              y: payload.y,
-              width: size.width,
-              height: size.height,
-            },
-            reset,
-          )
+        if (move === serial && storedReset.current === reset) {
+          const bounds = { x: payload.x, y: payload.y, width: size.width, height: size.height }
+          rememberPosition('conversation', bounds, reset)
+          void win.emitTo('main', 'chat-bounds', bounds)
+        }
       })
     })
     const dpi = win.onScaleChanged(() => {
@@ -313,6 +335,8 @@ export function ConversationWindow() {
       if (stale) return
       lastFocus.current = focus
       rememberPosition('conversation', bounds, resetPositions)
+      void win.emitTo('main', 'chat-bounds', bounds)
+      void win.emitTo('main', 'decision-screen', null)
     }
     void arrange()
       .then(() => {
@@ -329,17 +353,29 @@ export function ConversationWindow() {
   if (!view?.chat) return null
   const chat = view.chat
   return (
-    <Chat
-      key={chat.owner}
-      view={chat}
-      focus={view.focus}
-      ctrlEnter={view.sendKey === 'ctrl'}
-      autoSend={view.autoSend}
-      preview={preview?.owner === chat.owner ? preview.text : ''}
-      dispatch={(command) => request({ owner: chat.owner, target: chat.target, command })}
-      close={() => void request('close')}
-      manage={() => void request('open')}
-      drag={() => void win.startDragging()}
-    />
+    <>
+      <div
+        className="chat-surface"
+        style={{ visibility: view.inline ? 'hidden' : 'visible' }}
+        inert={!!view.inline}
+      >
+        <Suspense fallback={null}>
+          <Chat
+            key={chat.owner}
+            showRequests={() => void request('show_decision')}
+            view={chat}
+            focus={view.focus}
+            ctrlEnter={view.sendKey === 'ctrl'}
+            autoSend={view.autoSend}
+            preview={preview?.owner === chat.owner ? preview.text : ''}
+            dispatch={(command) => request({ owner: chat.owner, target: chat.target, command })}
+            close={() => void request('close')}
+            manage={() => void request('open')}
+            drag={() => void win.startDragging()}
+          />
+        </Suspense>
+      </div>
+      {view.inline && <Decisions key={view.inline.owner} data={view.inline} inline />}
+    </>
   )
 }

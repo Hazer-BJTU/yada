@@ -112,6 +112,7 @@ export function usePortrait(
   avoid: boolean,
   prefs: Preferences,
   onError: (message: string) => void,
+  attention = 0,
 ) {
   const { portrait, style, shuffle, floating, personal, version } = useAppearance()
   const pictures = usePictures(personal ? version : '')
@@ -179,9 +180,15 @@ export function usePortrait(
       if (stale) return
       const old = readPosition('portrait', resetPositions)
       const layout = portraitLayout(!old && monitor ? [monitor] : screens, old, scale)
-      const label = activityLabels[status] + (pending ? ' · 待合入 ' + pending : '')
+      const label = attention
+        ? prefs.decisionReminder === 'count'
+          ? String(attention)
+          : '待处理 · ' + attention
+        : activityLabels[status] + (pending ? ' · 待合入 ' + pending : '')
       const { pixels, metrics } = draw(image, portrait, style, !!art, target, layout, label, dark)
-      await invoke('paint_portrait', pixels, { headers: { 'x-portrait': JSON.stringify(metrics) } })
+      await invoke('paint_portrait', pixels, {
+        headers: { 'x-portrait': JSON.stringify({ ...metrics, attention: !!attention }) },
+      })
       if (!stale) rememberPosition('portrait', layout.bounds, resetPositions)
     }
     const schedule = () => {
@@ -206,6 +213,8 @@ export function usePortrait(
     dark,
     status,
     pending,
+    attention,
+    prefs.decisionReminder,
     portrait,
     style,
     target,

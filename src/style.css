@@ -152,7 +152,6 @@ header,
 .path,
 .badge,
 .local-badge,
-.thinking,
 .notice {
   display: flex;
   align-items: center;
@@ -606,15 +605,6 @@ fieldset {
   color: white;
   margin-left: auto;
   border-bottom-right-radius: 4px;
-}
-.message.note,
-.thinking {
-  font-size: 13px;
-  color: var(--muted);
-  background: none;
-}
-.thinking .dot {
-  background: var(--accent);
 }
 .composer {
   margin: 10px var(--pad) 24px;

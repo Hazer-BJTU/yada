@@ -35,6 +35,12 @@ export const defaults = {
   resetPositions: 0,
   chatWidth: 440,
   chatHeight: 560,
+  chatTheme: 'dark',
+  chatOpacity: 86,
+  chatFont: 14,
+  messageLimit: 30,
+  messageMotion: true,
+  decisionReminder: 'auto',
   shortcuts: shortcutDefaults,
   sendKey: 'enter',
   avoid: true,
@@ -45,7 +51,10 @@ const sizes = {
   scale: { label: '助手大小', min: 50, max: 300, step: 5, unit: '%' },
   chatWidth: { label: '对话宽度', min: 340, max: 800, step: 10, unit: ' px' },
   chatHeight: { label: '对话高度', min: 360, max: 960, step: 10, unit: ' px' },
+  chatOpacity: { label: '背景不透明度', min: 40, max: 100, step: 1, unit: '%' },
+  chatFont: { label: '消息字号', min: 12, max: 22, step: 1, unit: ' px' },
 }
+const messageLimits = [10, 20, 30, 50, 100]
 const sizeKeys = Object.keys(sizes) as (keyof typeof sizes)[]
 export function loadPreferences(): Preferences {
   try {
@@ -63,6 +72,11 @@ export function loadPreferences(): Preferences {
       },
     }
     if (!rest.shortcuts && typeof shortcut === 'string') p.shortcuts.chat = shortcut
+    if (!messageLimits.includes(p.messageLimit)) p.messageLimit = defaults.messageLimit
+    if (!['main', 'dark', 'light', 'system'].includes(p.chatTheme)) p.chatTheme = defaults.chatTheme
+    if (!['auto', 'pet', 'count'].includes(p.decisionReminder))
+      p.decisionReminder = defaults.decisionReminder
+    if (typeof p.messageMotion !== 'boolean') p.messageMotion = true
     for (const id of actions)
       if (typeof p.shortcuts[id] !== 'string') p.shortcuts[id] = shortcutDefaults[id]
     for (const k of sizeKeys) {
@@ -162,7 +176,7 @@ export function PreferencesDialog({
       </div>
       <div className="settings-pair">
         <label>
-          主题
+          主面板主题
           <select value={p.theme} onChange={(e) => set({ ...p, theme: e.target.value })}>
             <option value="system">跟随系统</option>
             <option value="light">浅色</option>
@@ -264,11 +278,36 @@ export function PreferencesDialog({
               scale: defaults.scale,
               chatWidth: defaults.chatWidth,
               chatHeight: defaults.chatHeight,
+              chatFont: defaults.chatFont,
             })
           }
         >
           恢复默认尺寸
         </button>
+      </div>
+      <div className="settings-pair">
+        <label>
+          对话与审批主题
+          <select value={p.chatTheme} onChange={(e) => set({ ...p, chatTheme: e.target.value })}>
+            <option value="main">跟随主面板</option>
+            <option value="system">跟随系统</option>
+            <option value="light">浅色</option>
+            <option value="dark">暗色</option>
+          </select>
+        </label>
+        <label>
+          显示消息上限
+          <select
+            value={p.messageLimit}
+            onChange={(e) => set({ ...p, messageLimit: Number(e.target.value) })}
+          >
+            {messageLimits.map((n) => (
+              <option key={n} value={n}>
+                {n} 条
+              </option>
+            ))}
+          </select>
+        </label>
       </div>
       {sizeKeys.map((k) => {
         const { label, min, max, step, unit } = sizes[k]
@@ -291,6 +330,27 @@ export function PreferencesDialog({
           </label>
         )
       })}
+      <label className="toggle">
+        消息滑入动效
+        <input
+          type="checkbox"
+          role="switch"
+          checked={p.messageMotion}
+          onChange={(e) => set({ ...p, messageMotion: e.target.checked })}
+        />
+      </label>
+      <label>
+        审批与提问提醒
+        <select
+          value={p.decisionReminder}
+          onChange={(e) => set({ ...p, decisionReminder: e.target.value })}
+        >
+          <option value="auto">自动展开独立窗口</option>
+          <option value="pet">桌宠提醒，点击查看</option>
+          <option value="count">仅显示待处理数量</option>
+        </select>
+      </label>
+      <small>拖动审批窗口可单独摆放，拖回对话边缘可重新贴靠。收起不会拒绝请求。</small>
       <label className="toggle">
         截图或操作桌面时隐藏人物
         <input

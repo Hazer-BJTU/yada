@@ -2,23 +2,23 @@ import type { Session } from './api.ts'
 import type { Conversation } from './conversation.ts'
 import type { Dictation } from './voice.ts'
 import type { Choice } from './turnOptions.ts'
+import type { Boundary } from './history.ts'
+import { childSessions, requests } from './decisions.ts'
 
 export type ChatCommand =
+  | { kind: 'details'; show: boolean }
   | ({ kind: 'option' } & Choice)
   | { kind: 'refreshOptions' }
   | { kind: 'draft' | 'send'; serial: number; text: string }
-  | { kind: 'mic' | 'cancelVoice' | 'cancel' | 'older' | 'clearError' }
+  | { kind: 'mic' | 'cancelVoice' | 'cancel' | 'latest' | 'newer' | 'clearError' }
+  | { kind: 'older'; before?: Boundary }
   | { kind: 'dismiss'; request: string }
   | { kind: 'answer'; id: string; value: string | number }
   | { kind: 'decide'; session: string; worker: string; run: string; id: string; allow: boolean }
   | { kind: 'select'; id: string }
 
 export type ChatEvent = { owner: string; target: string; command: ChatCommand }
-export type Editor = { owner: string; serial: number }
-
-export function childSessions(sessions: Session[], parent: string) {
-  return sessions.filter((s) => s.kind === 'headless' && s.subagent?.parent === parent)
-}
+export type Editor = { owner: string; serial: number; details?: boolean }
 
 // Only presentation data crosses into the conversation window. The main window
 // owns the Hub subscription, credentials, recording and per-session memory.
@@ -28,6 +28,7 @@ export function chatSnapshot(
   sessions: Session[],
   choices: string[],
   voice: Dictation['stage'],
+  items = requests(view, sessions),
 ) {
   const {
     id,
@@ -37,29 +38,21 @@ export function chatSnapshot(
     target,
     action,
     pending,
-    status,
     cancelling,
-    older,
     warning,
     error,
     plan,
-    prompts,
-    questions,
     unsettled,
     mem,
   } = view
   const children = childSessions(sessions, id).map((c) => ({
     id: c.session_id,
-    worker: c.identity?.worker_id,
     lifecycle: c.subagent?.lifecycle,
     health: c.subagent?.health,
-    prompts: c.confirmations ?? [],
   }))
-  const busy = [
-    ...prompts.map((p) => p.confirmation_id),
-    ...children.flatMap((c) => c.prompts.map((p) => p.confirmation_id)),
-    ...questions.map((q) => q.question_id),
-  ].filter((key) => view.busy(key))
+  const busy = items
+    .filter((item) => item.busy)
+    .map((item) => (item.kind === 'tool' ? item.prompt.confirmation_id : item.question.question_id))
   const menu = mem.options.menu
   return {
     ...editor,
@@ -70,15 +63,22 @@ export function chatSnapshot(
     target,
     action,
     pending,
-    status,
     cancelling,
-    older,
+    hasOlder: view.hasOlder,
+    pageIndex: view.pageIndex,
+    loadingPage: view.loadingPage,
+    lastLive: view.lastLive,
+    limit: view.historyLimit,
     warning,
     error,
-    plan,
-    prompts,
-    questions,
-    unsettled,
+    plan: editor.details ? plan : '',
+    attention: items.length,
+    queued: editor.details
+      ? unsettled.filter((job) => job.status === 'pending').slice(-view.historyLimit)
+      : [],
+    unsettled: unsettled
+      .filter((job) => !['pending', 'sending', 'forwarded'].includes(job.status))
+      .slice(-view.historyLimit),
     voice,
     children,
     busy,
@@ -86,8 +86,8 @@ export function chatSnapshot(
     model: menu.model.value || session.spec.model || session.spec.workerConfig,
     menu,
     draft: mem.draft,
-    lines: mem.lines,
-    tools: mem.tools,
+    lines: view.displayed,
+    tools: editor.details ? mem.tools : [],
   }
 }
 export type ChatSnapshot = ReturnType<typeof chatSnapshot>
@@ -102,6 +102,11 @@ export function handleChat(
 ) {
   if (event.owner !== editor.owner) return
   const cmd = event.command
+  if (cmd.kind === 'details') {
+    editor.details = cmd.show
+    view.notify()
+    return
+  }
   if (cmd.kind === 'draft' || cmd.kind === 'send') {
     if (!Number.isSafeInteger(cmd.serial) || cmd.serial <= editor.serial || typeof cmd.text !== 'string')
       return
@@ -117,7 +122,9 @@ export function handleChat(
   if (cmd.kind === 'select') return select(cmd.id)
   if (cmd.kind === 'cancelVoice') return voice.cancel()
   if (cmd.kind === 'mic') return voice.toggle(view)
-  if (cmd.kind === 'older') return view.loadHistory(true)
+  if (cmd.kind === 'older') return view.readOlder(cmd.before)
+  if (cmd.kind === 'newer') return view.readNewer()
+  if (cmd.kind === 'latest') return view.latest()
   if (cmd.kind === 'clearError') return view.clearError()
   if (cmd.kind === 'dismiss') {
     const job = view.unsettled.find((j) => j.request === cmd.request)

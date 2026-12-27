@@ -1,0 +1,406 @@
+/* Only the two floating WebViews expose the desktop through their surface. */
+:root[data-panel] {
+  background: transparent;
+  --surface-rgb: 252 253 255;
+  --composer-rgb: 248 249 252;
+  --bubble-rgb: 229 235 244;
+  --panel-border: rgb(70 85 106 / 23%);
+  --panel-ink: #202735;
+  --badge: #995608;
+  --badge-bg: #fff1d9;
+  --link: #2160a7;
+  --add: #166b4a;
+  --remove: #b4353f;
+}
+:root[data-panel][data-mode='dark'] {
+  background: transparent;
+  --surface-rgb: 23 25 30;
+  --composer-rgb: 38 41 48;
+  --bubble-rgb: 52 56 64;
+  --panel-border: rgb(235 243 255 / 15%);
+  --panel-ink: #edf0f5;
+  --badge: #ffce88;
+  --badge-bg: #50391d;
+  --link: #8cc7fc;
+  --add: #8be2b9;
+  --remove: #ff9a9e;
+}
+.chat-surface,
+.review-surface {
+  height: 100%;
+}
+:root[data-panel] :is(.chat, .review-panel) {
+  border: 1px solid var(--panel-border);
+  border-radius: 16px;
+  overflow: hidden;
+  color: var(--panel-ink);
+  background: rgb(var(--surface-rgb) / var(--panel-alpha, 0.86));
+}
+:root[data-panel] .chat .composer {
+  border-color: var(--panel-border);
+  margin: 6px 10px 10px;
+  border-radius: 13px;
+  background: rgb(var(--composer-rgb) / max(0.94, var(--panel-alpha)));
+}
+.chat-bar,
+.review-bar {
+  border-bottom: 1px solid var(--panel-border);
+  min-height: 46px;
+  flex: none;
+}
+.chat .message,
+.chat textarea,
+.review-panel .request-content {
+  font-size: var(--message-size, 14px);
+}
+.chat .message {
+  margin-bottom: 12px;
+  line-height: 1.65;
+}
+:root[data-panel] .chat .message.user {
+  padding: 8px 13px;
+  color: var(--panel-ink);
+  background: rgb(var(--bubble-rgb) / max(0.91, var(--panel-alpha)));
+  border-radius: 14px 14px 4px 14px;
+}
+.chat .message.assistant {
+  padding: 2px 3px;
+  max-width: 100%;
+  min-width: 0;
+  white-space: normal;
+}
+.chat .transcript {
+  min-height: 0;
+  scrollbar-width: thin;
+  overscroll-behavior: contain;
+}
+.chat .welcome {
+  min-height: 116px;
+}
+.chat .welcome h2 {
+  font-size: 1.09rem;
+}
+.chat .chat-bar .review-badge {
+  color: var(--badge);
+  background: var(--badge-bg);
+  padding: 3px 7px;
+  gap: 4px;
+  border: none;
+  border-radius: 14px;
+  font-size: 12px;
+  font-weight: 600;
+}
+.review-badge svg {
+  width: 14px;
+  height: 14px;
+}
+.chat-bar:has(.review-badge) select {
+  max-width: 35%;
+}
+.chat-bar:has(.review-badge) .grip {
+  min-width: 10px;
+}
+.chat .page-control {
+  display: flex;
+  justify-content: center;
+  margin: 0 auto 6px;
+  font-size: 12px;
+  flex: none;
+}
+.page-control .link {
+  font-size: 12px;
+}
+.page-control svg {
+  width: 14px;
+}
+.chat .speech-preview {
+  margin: 0 10px;
+  border-radius: 7px;
+}
+.markdown {
+  min-width: 0;
+  line-height: 1.65;
+}
+.markdown p,
+.question-text {
+  color: inherit;
+}
+.markdown :is(h1, h2, h3, h4, h5, h6) {
+  font-size: 1.05em;
+  font-weight: 650;
+  margin: 0.8em 0 0.4em;
+  line-height: 1.4;
+}
+.markdown h1 {
+  font-size: 1.24em;
+}
+.markdown h2 {
+  font-size: 1.13em;
+}
+.markdown :is(p, ul, ol, blockquote, pre, .code-block, .md-table) {
+  margin: 0.55em 0;
+}
+.markdown > :first-child {
+  margin-top: 0;
+}
+.markdown > :last-child {
+  margin-bottom: 0;
+}
+.markdown :is(ul, ol) {
+  padding-left: 1.5em;
+}
+.markdown li + li {
+  margin-top: 0.22em;
+}
+.markdown li.task-list-item {
+  list-style: none;
+}
+.markdown a {
+  color: var(--link);
+  text-underline-offset: 3px;
+}
+.markdown blockquote {
+  border-left: 3px solid var(--muted);
+  padding-left: 0.75em;
+}
+.markdown hr {
+  border: 0;
+  border-top: 1px solid var(--line);
+}
+.markdown code,
+.request-content pre {
+  font-family: Consolas, 'Microsoft YaHei UI', monospace;
+  font-size: 0.94em;
+}
+.markdown :not(pre) > code {
+  background: var(--wash);
+  padding: 0.1em 0.32em;
+  border-radius: 5px;
+  white-space: break-spaces;
+}
+.markdown .code-block {
+  border-radius: 9px;
+  background: var(--wash);
+  overflow: hidden;
+}
+.code-block .row {
+  padding: 2px 6px 2px 12px;
+  font-size: 12px;
+  color: var(--muted);
+  border-bottom: 1px solid var(--panel-border);
+}
+.code-block .link {
+  font-size: 12px;
+}
+.code-block .link svg {
+  width: 13px;
+  height: 13px;
+}
+.markdown pre {
+  white-space: pre;
+  overflow: auto;
+  padding: 10px 12px;
+  margin: 0;
+  max-height: 42vh;
+  scrollbar-width: thin;
+}
+.md-table {
+  overflow: auto;
+  scrollbar-width: thin;
+}
+.md-table table {
+  border-collapse: collapse;
+  font-size: 0.95em;
+  white-space: nowrap;
+}
+.md-table th,
+.md-table td {
+  padding: 5px 9px;
+  border: 1px solid var(--panel-border);
+}
+.md-table th {
+  background: var(--wash);
+}
+:root[data-panel] .review-panel {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-width: 0;
+}
+.review-panel.inline {
+  position: absolute;
+  inset: 0;
+}
+.review-bar {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  padding: 6px 9px 6px 15px;
+  user-select: none;
+  cursor: grab;
+}
+.review-bar > svg {
+  color: var(--badge);
+  margin-right: 5px;
+}
+.review-bar .icon {
+  width: 27px;
+  height: 30px;
+  padding: 4px;
+}
+.review-bar .count {
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  padding: 4px;
+}
+.request-scroll {
+  min-height: 0;
+  overflow: auto;
+  scrollbar-width: thin;
+  overscroll-behavior: contain;
+  flex: 1;
+}
+.request-content {
+  padding: 12px 16px;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+.request-content .origin {
+  margin-bottom: 8px;
+  display: block;
+}
+.request-content pre,
+.question-text {
+  margin: 6px 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.request-content pre {
+  padding: 6px 0;
+  line-height: 1.55;
+  tab-size: 2;
+}
+.request-content .command {
+  padding-top: 0;
+  font-weight: 500;
+}
+.request-content .request-path {
+  font-weight: 600;
+  margin-bottom: 8px;
+}
+.request-content details {
+  margin-top: 10px;
+}
+.request-content summary {
+  color: var(--muted);
+  font-size: 12px;
+  cursor: pointer;
+}
+.request-content details pre {
+  font-size: 12px;
+}
+.request-content .difference pre:first-child {
+  color: var(--remove);
+}
+.request-content .difference pre:last-child {
+  color: var(--add);
+}
+.review-actions {
+  background: rgb(var(--surface-rgb) / max(0.94, var(--panel-alpha)));
+  display: flex;
+  justify-content: flex-end;
+  padding: 10px 14px 13px;
+  align-items: center;
+  gap: 9px;
+  flex: none;
+  border-top: 1px solid var(--panel-border);
+}
+.review-actions button {
+  min-width: 78px;
+}
+.review-actions input {
+  flex: 1;
+  min-width: 0;
+}
+.answer-options {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin-top: 10px;
+}
+.answer-options button {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.review-panel button.queue-entry {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 4px 12px;
+  align-items: baseline;
+  width: 100%;
+  padding: 9px 6px;
+  text-align: left;
+  border: none;
+  border-radius: 5px;
+  background: transparent;
+}
+.queue-entry small {
+  grid-column: 1/-1;
+}
+.review-panel button.queue-entry:hover,
+.review-panel button.queue-entry.selected {
+  background: var(--wash);
+}
+.review-panel .error {
+  margin-top: 8px;
+  padding: 6px;
+  font-size: 13px;
+}
+@keyframes message-arrive {
+  from {
+    opacity: 0;
+    transform: translate(var(--rise-x, 0), 6px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@keyframes review-arrive {
+  from {
+    opacity: 0;
+    transform: translateY(-6px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@keyframes review-step {
+  from {
+    opacity: 0;
+    transform: translateX(6px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  [data-motion='on'] .message.enter {
+    animation: message-arrive 160ms ease-out both;
+  }
+  [data-motion='on'] .message.user.enter {
+    --rise-x: 5px;
+    animation-duration: 140ms;
+  }
+  [data-motion='on'] .review-surface {
+    animation: review-arrive 160ms ease-out both;
+  }
+  [data-motion='on'] .review-surface.leaving {
+    animation: review-arrive 120ms ease-in reverse both;
+  }
+  [data-motion='on'] .request-content {
+    animation: review-step 140ms ease-out both;
+  }
+}

@@ -19,6 +19,8 @@ fn main() {
         .on_window_event(companion::window_event)
         .invoke_handler(tauri::generate_handler![
             companion::set_chat_window,
+            companion::decision_window,
+            companion::open_chat_link,
             portrait::paint_portrait,
             portrait::hide_portrait,
             desktop::set_shortcuts,

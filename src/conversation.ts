@@ -1,7 +1,7 @@
 import type { ConfirmationPrompt, OperatorQuestion } from '@hazer-bjtu/simplex-hub/ui'
 import type { Frame, Meta, Session } from './api.ts'
 import { History, parts } from './history.ts'
-import type { Line } from './history.ts'
+import type { Line, Boundary } from './history.ts'
 import { TurnOptions, type Choice } from './turnOptions.ts'
 
 export type Envelope = NonNullable<Frame['envelope']>
@@ -60,12 +60,30 @@ export class Conversation {
   plan = ''
   error = ''
   warning = ''
-  older = 0
-  historyLimit = 50
+  private older = false
+  historyLimit = 30
+  private archive?: { lines: Line[]; older: boolean }
+  private pages: Boundary[] = []
+  private live = 0
+  get pageIndex() {
+    return this.pages.length
+  }
+  get displayed() {
+    return (this.archive?.lines ?? this.mem.lines).slice(-this.historyLimit)
+  }
+  get hasOlder() {
+    return this.archive ? this.archive.older : this.older || this.mem.lines.length > this.historyLimit
+  }
+  get loadingPage() {
+    return !!this.history?.buf.before
+  }
+  get lastLive() {
+    return this.live
+  }
   cursor = 0
   private watchId = ''
   private optionsTimer?: number
-  private history?: { id: string; buf: History; attempt: number }
+  private history?: { id: string; buf: History; attempt: number; forward: boolean }
   private outgoing = Promise.resolve()
   private pendingAction = new Set<string>()
   private attached = false
@@ -80,6 +98,7 @@ export class Conversation {
     private send: Transport,
   ) {
     this.id = session.session_id
+    this.live = mem.lines.reduce((n, m) => Math.max(n, m.live ?? 0), 0)
     this.worker = session.identity?.worker_id ?? ''
     this.prompts = session.confirmations ?? []
   }
@@ -211,8 +230,9 @@ export class Conversation {
     return true
   }
   private append(row: Line) {
-    if (row.text || row.tools) this.mem.lines.push(row)
-    if (this.mem.lines.length > 2000) this.mem.lines.splice(0, this.mem.lines.length - 2000)
+    if (!row.text.trim()) return
+    this.mem.lines.push({ ...row, live: ++this.live })
+    if (this.mem.lines.length > 100) this.mem.lines.shift()
   }
   submit(text: string, target: string) {
     if (!text.trim()) return false
@@ -313,7 +333,34 @@ export class Conversation {
       this.report(e)
     })
   }
-  loadHistory(older = false, attempt = 0) {
+  readOlder(before?: Boundary) {
+    if (this.loadingPage) return
+    const at = before ?? this.displayed[0]?.at
+    if (
+      !at ||
+      !Number.isSafeInteger(at.turn) ||
+      at.turn < 0 ||
+      !Number.isSafeInteger(at.step) ||
+      at.step < -1
+    )
+      return
+    this.loadHistory(at)
+    this.notify()
+  }
+  readNewer() {
+    if (this.loadingPage) return
+    if (this.pages.length < 2) return this.latest()
+    this.loadHistory(this.pages[this.pages.length - 2], 0, true)
+    this.notify()
+  }
+  latest() {
+    this.archive = undefined
+    this.pages = []
+    if (this.loadingPage) this.history = undefined
+    this.loadHistory()
+    this.notify()
+  }
+  loadHistory(before?: Boundary, attempt = 0, forward = false) {
     if (
       !this.attached ||
       !this.ready ||
@@ -321,8 +368,8 @@ export class Conversation {
       !this.session.worker_capabilities?.includes('session-history')
     )
       return
-    if (older) this.historyLimit += 50
-    this.history = { id: token(), buf: new History(this.historyLimit), attempt }
+    if (!before && this.loadingPage) return
+    this.history = { id: token(), buf: new History(this.historyLimit, before), attempt, forward }
     this.fetchPage()
   }
   private fetchPage() {
@@ -353,13 +400,33 @@ export class Conversation {
       }
       this.history = undefined
       if (result === 'restart') {
-        if (h.attempt < 2) this.loadHistory(false, h.attempt + 1)
+        if (h.attempt < 2) this.loadHistory(h.buf.before, h.attempt + 1, h.forward)
         else this.warning = '历史持续更新，请稍后重新同步。'
         return
       }
       const batchSize = new Map(this.mem.lines.filter((l) => l.batch).map((l) => [l.source, l.batch]))
-      this.mem.lines = h.buf.lines.map((line) => ({ ...line, batch: batchSize.get(line.source) }))
-      this.older = h.buf.first
+      const lines = h.buf.lines.map((line) => ({ ...line, batch: batchSize.get(line.source) }))
+      if (h.buf.before) {
+        if (!lines.length) {
+          if (this.archive) this.archive.older = false
+          else this.older = false
+          return
+        }
+        if (h.forward) this.pages.pop()
+        else this.pages.push(h.buf.before)
+        this.archive = { lines, older: h.buf.hasOlder }
+        return
+      }
+      // Keep the React identities of newly received lines when the Worker
+      // immediately replaces the tail with its authoritative history page.
+      for (let i = 1; i <= lines.length; i++) {
+        const live = this.mem.lines.at(-i),
+          saved = lines[lines.length - i]
+        if (!live || live.role !== saved.role || live.text !== saved.text) break
+        saved.live = live.live
+      }
+      this.mem.lines = lines
+      this.older = h.buf.hasOlder
       this.mem.deliveries = this.mem.deliveries.filter(
         (d) =>
           d.status !== 'committed' &&
@@ -478,7 +545,7 @@ export class Conversation {
         this.manualCompact = data.operation === 'compact'
         this.cancelling = false
       }
-      if (!replay) this.history = undefined
+      if (!replay && !this.loadingPage) this.history = undefined
       if (root && root.status !== 'committed') {
         root.status = 'committed'
         if (!replay) this.append({ role: 'user', text: root.text, source: root.request })
@@ -500,11 +567,10 @@ export class Conversation {
         break
       case 'model_response': {
         if (!replay) {
-          this.history = undefined
+          if (!this.loadingPage) this.history = undefined
           this.append({
             role: 'assistant',
             text: parts(data.content),
-            tools: Number(data.tool_calls) || 0,
           })
         }
         break

@@ -35,6 +35,8 @@ struct Metrics {
     bounds: Rect,
     bar: i32,
     button: i32,
+    #[serde(default)]
+    attention: bool,
 }
 struct Frame {
     metrics: Metrics,
@@ -207,6 +209,25 @@ impl Portrait {
                     self.action(action)
                 }
                 return Some(0);
+            }
+            WM_NCLBUTTONDOWN
+                if wp == HTCAPTION as usize
+                    && self
+                        .frame
+                        .borrow()
+                        .as_ref()
+                        .is_some_and(|f| f.metrics.attention) =>
+            {
+                // SAFETY: dispatch normal caption dragging on our window's GUI thread.
+                let result = unsafe { DefWindowProcW(self.hwnd, msg, wp, lp) };
+                let mut end = POINT::default();
+                if unsafe { GetCursorPos(&mut end) } != 0
+                    && (end.x - pt.x).abs() < 5
+                    && (end.y - pt.y).abs() < 5
+                {
+                    self.action("show_decision");
+                }
+                return Some(result);
             }
             WM_NCLBUTTONDBLCLK if wp == HTCAPTION as usize => {
                 self.action("toggle_chat");
@@ -397,6 +418,7 @@ mod tests {
             },
             bar: 1,
             button: 2,
+            attention: false,
         }
     }
     #[test]

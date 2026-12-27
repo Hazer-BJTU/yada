@@ -5,6 +5,7 @@ import { Conversation, memory } from '../src/conversation.ts'
 import { chatSnapshot, handleChat, type ChatCommand } from '../src/companionChat.ts'
 import { deliverSpeech } from '../src/dictation.ts'
 import { History } from '../src/history.ts'
+import { requests, describeRequest } from '../src/decisions.ts'
 import type { Frame, Session } from '../src/api.ts'
 
 function desk(hub = ['steer'], worker = ['steer']) {
@@ -39,7 +40,7 @@ function desk(hub = ['steer'], worker = ['steer']) {
         request_id: request,
         event,
         data,
-        hub_sequence: ++sequence,
+        hub_sequence: event === 'history' ? undefined : ++sequence,
       },
     }
     view.receive(frame)
@@ -208,6 +209,121 @@ test('history joins UTF-8 byte cursor fragments and step continuations exactly o
   )
 })
 
+test('history pages split at a visible step without empty tools, reasoning or duplicates', () => {
+  const text = (raw: string) => ({ type: 'text', modality: 'text', raw })
+  const page = {
+    request_id: 'p',
+    revision: 1,
+    total: 2,
+    start: 0,
+    step: 0,
+    next: 2,
+    next_step: 0,
+    turns: [0, 1].map((index) => ({
+      index,
+      user: [text('问' + index)],
+      omitted_steps: 0,
+      steps: [
+        { index: 0, tool_calls: 1, content: [] },
+        { index: 1, tool_calls: 0, content: [{ ...text('隐藏'), type: 'reasoning' }] },
+        { index: 2, tool_calls: 0, content: [text('答' + index)] },
+        { index: 3, tool_calls: 0, content: [text('补充' + index)] },
+      ],
+    })),
+  }
+  const tail = new History(4)
+  assert.equal(tail.consume(page), 'done')
+  assert.deepEqual(
+    tail.lines.map((l) => l.text),
+    ['补充0', '问1', '答1', '补充1'],
+  )
+  assert.deepEqual(tail.lines[0].at, { turn: 0, step: 3 })
+  const previous = new History(4, tail.lines[0].at)
+  assert.equal(previous.consume(page), 'done')
+  assert.deepEqual(
+    previous.lines.map((l) => l.text),
+    ['问0', '答0'],
+  )
+  assert.equal(previous.hasOlder, false)
+})
+
+test('tool-only blocks cannot hide all earlier messages', () => {
+  const history = new History(2)
+  const page = (start: number) => ({
+    request_id: 'p',
+    revision: 1,
+    total: 6,
+    start,
+    step: 0,
+    next: 6,
+    next_step: 0,
+    turns: [0, 1, 2, 3, 4, 5].slice(start).map((index) => ({
+      index,
+      internal_input: index !== 0 && index !== 3,
+      user: [{ type: 'text', modality: 'text', raw: String(index) }],
+      steps: [],
+      omitted_steps: 0,
+    })),
+  })
+  for (const start of [0, 4, 2]) {
+    assert.equal(history.next.start, start)
+    assert.equal(history.consume(page(start)), 'more')
+  }
+  assert.equal(history.consume(page(0)), 'done')
+  assert.deepEqual(
+    history.lines.map((l) => l.text),
+    ['0', '3'],
+  )
+  assert.equal(history.hasOlder, false)
+})
+
+test('browsing history replaces a bounded page while retaining live replies and the draft', () => {
+  const { view, sent, push } = desk(['session-history'], ['session-history'])
+  const content = (raw: string) => [{ type: 'text', modality: 'text', raw }]
+  const respond = () => {
+    const request = sent.filter((m) => m.op === 'history').at(-1)!
+    const start = Number(request.start)
+    push('history', {
+      request_id: request.request,
+      revision: 11,
+      total: 5,
+      start,
+      step: 0,
+      next: 5,
+      next_step: 0,
+      turns: [0, 1, 2, 3, 4].slice(start).map((index) => ({
+        index,
+        user: content('问' + index),
+        steps: [{ index: 0, tool_calls: 0, content: content('答' + index) }],
+      })),
+    })
+  }
+  view.historyLimit = 3
+  view.setDraft('草稿')
+  view.latest()
+  respond()
+  respond()
+  const texts = () => view.displayed.map((l) => l.text)
+  assert.deepEqual(texts(), ['答3', '问4', '答4'])
+  view.readOlder()
+  assert.equal(view.loadingPage, true)
+  respond()
+  respond()
+  assert.deepEqual(texts(), ['问2', '答2', '问3'])
+  view.readOlder()
+  respond()
+  assert.deepEqual(texts(), ['答0', '问1', '答1'])
+  view.readNewer()
+  respond()
+  respond()
+  assert.equal(view.pageIndex, 1)
+  push('model_response', { content: content('新回复') })
+  assert.deepEqual(texts(), ['问2', '答2', '问3'])
+  view.latest()
+  assert.deepEqual(texts(), ['问4', '答4', '新回复'])
+  assert.equal(view.mem.draft, '草稿')
+})
+
 test('retains the draft on manual compaction and ignores unrelated sessions', () => {
   const { view, push } = desk()
   push('input_admitted', { operation: 'compact' })
@@ -260,6 +376,68 @@ test('typing only updates the draft cache, and stale events cannot overwrite or 
   )
 })
 
+test('tool arguments and results are sent to the floating view only when inspecting the task', () => {
+  const { push, dispatch, snapshot } = companion()
+  push('run_started')
+  push('tool_calls', [{ id: 'tool', name: 'read_text', arguments: { path: 'secret-file.txt' } }])
+  push('tool_results', [
+    { invoke_return: { query: { id: 'tool' }, output: { raw: 'tool-only-result' } } },
+  ])
+  assert.doesNotMatch(JSON.stringify(snapshot()), /secret-file|tool-only-result/)
+  dispatch({ kind: 'details', show: true })
+  assert.equal(snapshot().tools[0].result, 'tool-only-result')
+  dispatch({ kind: 'details', show: false })
+  assert.equal(snapshot().tools.length, 0)
+  assert.equal(snapshot().lines.length, 0)
+})
+
+test('pending tools and questions form a chronological queue outside chat', () => {
+  const { view, sessions, snapshot } = companion()
+  const prompt = {
+    session_id: 'desk',
+    worker_id: 'w1',
+    run_id: 'r',
+    confirmation_id: 'a',
+    state: 'awaiting-decision',
+    verified: true,
+    received_at: '2026-01-01T00:00:00Z',
+    identity_state: 'live',
+    arguments_truncated: false,
+    deadline_at: null,
+    settled_at: null,
+    decision: null,
+    reason: null,
+    call: {
+      name: 'edit_file',
+      arguments: { path: 'demo.txt', old_string: 'before', new_string: 'after' },
+    },
+  }
+  view.prompts = [
+    prompt,
+    { ...prompt, confirmation_id: 'b', received_at: '2026-01-01T00:00:03Z', worker_id: 'stale' },
+  ]
+  view.questions = [
+    {
+      question_id: 'q',
+      question: '问题',
+      asked_at: Date.parse(prompt.received_at) + 500,
+      deadline_at: 0,
+    },
+  ]
+  const items = requests(view, sessions)
+  assert.deepEqual(
+    items.map((i) => i.kind),
+    ['tool', 'question', 'tool'],
+  )
+  assert.equal(items[0].kind === 'tool' && items[0].verified, true)
+  assert.equal(items[2].kind === 'tool' && items[2].verified, false)
+  assert.deepEqual(describeRequest(prompt).diff, { previous: 'before', next: 'after' })
+  assert.equal(snapshot().attention, 3)
+  assert.doesNotMatch(JSON.stringify(snapshot()), /demo\.txt|问题/)
+  view.session.connected = false
+  assert.deepEqual(requests(view, sessions), [])
+})
+
 test('companion receives only chat data and can answer a live question once', () => {
   const { view, dispatch, snapshot, sent, push } = companion()
   const old = view.target
@@ -287,7 +465,7 @@ test('companion receives only chat data and can answer a live question once', ()
 })
 
 test('child decisions must match the live parent, child, worker, run and untruncated prompt', () => {
-  const { dispatch, snapshot, sent, sessions } = companion()
+  const { dispatch, snapshot, sent, sessions, view } = companion()
   const prompt = {
     confirmation_id: 'p',
     session_id: 'child',
@@ -334,6 +512,10 @@ test('child decisions must match the live parent, child, worker, run and untrunc
   assert.equal(snapshot().children.length, 0)
   child.subagent!.parent = 'desk'
   assert.equal(snapshot().children.length, 1)
+  const queued = requests(view, sessions)
+  assert.equal(queued.length, 1)
+  assert.equal(queued[0].kind === 'tool' && queued[0].child, true)
+  assert.equal(queued[0].source, 'child')
   dispatch(decide)
   prompt.arguments_truncated = false
   dispatch({ ...decide, worker: 'stale' })
@@ -341,6 +523,8 @@ test('child decisions must match the live parent, child, worker, run and untrunc
   dispatch({ ...decide, session: 'desk' })
   prompt.verified = false
   dispatch(decide)
+  const first = requests(view, sessions)[0]
+  assert.equal(first.kind === 'tool' && first.verified, false)
   assert.deepEqual(
     sent.map((m) => m.op),
     ['watch', 'options'],
