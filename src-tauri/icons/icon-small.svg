@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512" role="img" aria-labelledby="title">
+  <title id="title">YADA · Yet Another Desktop Agent</title>
+  <desc>Rounded application icon inspired by the blue and graphite ribbons of Simplex v4.</desc>
+  <metadata>Adapted from https://github.com/Hazer-BJTU/simplex-cpp/blob/9571552133f5f8a5e3c598171ad63ec7c83e4ecd/assets/simplex-logo-v4.svg · Copyright (c) 2026 Hazer · MIT License. See LICENSE.txt.</metadata>
+  <rect width="500" height="500" x="6" y="6" rx="120" fill="#F7FAFF" stroke="#CAD6E2" stroke-width="10"/>
+  <g id="tray-symbol" fill="none" stroke-width="52" stroke-linecap="round" stroke-linejoin="round">
+    <path id="upper-ribbon" stroke="#0078DB" d="M220 222L189 211Q171 204 181 185L236 99Q256 68 276 99L340 206"/>
+    <path id="left-ribbon" stroke="#1D2F40" d="M143 278L91 357Q72 384 108 384H208"/>
+    <path id="right-ribbon" stroke="#283C50" d="M298 254L359 277Q370 281 377 292L418 357Q435 384 402 384H303"/>
+  </g>
+</svg>

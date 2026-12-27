@@ -5,6 +5,7 @@ use tauri::{
     tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
 };
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, Modifiers, Shortcut, ShortcutState};
+use windows_sys::Win32::UI::WindowsAndMessaging::{GetSystemMetrics, SM_CXSMICON};
 
 fn reveal(app: &AppHandle) {
     if let Some(w) = app.get_webview_window("main") {
@@ -65,8 +66,14 @@ pub fn tray(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
         .tooltip("桌面助手")
         .menu(&menu)
         .show_menu_on_left_click(false);
-    if let Some(icon) = app.default_window_icon() {
-        builder = builder.icon(icon.clone());
+    // Request the small ICO frame instead of resizing the taskbar artwork.
+    // SAFETY: this system metric takes no pointers or window handles.
+    let size = unsafe { GetSystemMetrics(SM_CXSMICON) };
+    if let Some(icon) = tauri::image::Image::from_app_icon_resource(size as u32)
+        .ok()
+        .or_else(|| app.default_window_icon().cloned())
+    {
+        builder = builder.icon(icon);
     }
     builder
         .on_menu_event(|app, event| match event.id.as_ref() {

@@ -1,4 +1,4 @@
-# YADA · Yet Another Desktop Agent
+# <img src="src-tauri/icons/icon.svg" width="44" height="44" align="middle" alt="" /> YADA · Yet Another Desktop Agent
 
 [简体中文](README.md) · English
 
@@ -70,4 +70,4 @@ Choose versions of Zipformer, SenseVoice and Silero VAD independently. YADA down
 
 Other options include local `whisper-cli.exe` and a transcription API compatible with `/v1/audio/transcriptions`.
 
-The default companion and icon are AI-generated. [Whale companion artwork and credits](artwork/deepseek-whale/CREDITS.txt) · CC BY-NC-SA 4.0.
+The app icon adapts the [Simplex logo](https://github.com/Hazer-BJTU/simplex-cpp/blob/v1.5.3/assets/simplex-logo-v4.svg) ([MIT license](src-tauri/icons/LICENSE.txt)). The default companion is AI-generated. [Whale companion artwork and credits](artwork/deepseek-whale/CREDITS.txt) · CC BY-NC-SA 4.0.

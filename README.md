@@ -1,4 +1,4 @@
-# YADA · Yet Another Desktop Agent
+# <img src="src-tauri/icons/icon.svg" width="44" height="44" align="middle" alt="" /> YADA · Yet Another Desktop Agent
 
 简体中文 · [English](README.en.md)
 
@@ -70,4 +70,4 @@ Zipformer、SenseVoice 和 Silero VAD 可分别选择版本，由应用按需下
 
 另支持本地 `whisper-cli.exe` 和兼容 `/v1/audio/transcriptions` 的转写接口。
 
-默认形象和图标由 AI 生成。[鲸鱼娘素材及来源](artwork/deepseek-whale/CREDITS.txt) · CC BY-NC-SA 4.0。
+应用图标改绘自 [Simplex 标志](https://github.com/Hazer-BJTU/simplex-cpp/blob/v1.5.3/assets/simplex-logo-v4.svg)（[MIT 许可](src-tauri/icons/LICENSE.txt)）。默认桌宠由 AI 生成。[鲸鱼娘素材及来源](artwork/deepseek-whale/CREDITS.txt) · CC BY-NC-SA 4.0。
