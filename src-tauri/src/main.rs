@@ -1,9 +1,11 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod bubble;
 mod companion;
 mod desktop;
 mod frame;
 mod hub;
+mod layered;
 mod portrait;
 mod speech;
 mod voice;
@@ -23,6 +25,8 @@ fn main() {
             companion::open_chat_link,
             portrait::paint_portrait,
             portrait::hide_portrait,
+            bubble::paint_bubble,
+            bubble::hide_bubble,
             desktop::set_shortcuts,
             voice::transcribe,
             speech::asr_info,

@@ -14,7 +14,7 @@ import {
 } from './activity'
 import { imageFor, usePictures } from './personal'
 import { useAppearance } from './Companion'
-import { portraitLayout, readPosition, rememberPosition } from './windowLayout'
+import { portraitLayout, readPosition, rememberPosition, type PortraitPosition } from './windowLayout'
 import type { Preferences } from './Preferences'
 
 const win = getCurrentWindow()
@@ -118,6 +118,7 @@ export function usePortrait(
   const pictures = usePictures(personal ? version : '')
   const [idle, setIdle] = useState<IdlePose>('idle')
   const [move, relocate] = useState(0)
+  const [position, placed] = useState<PortraitPosition>()
   const [systemDark, changeMode] = useState(() => matchMedia('(prefers-color-scheme:dark)').matches)
   const dark = prefs.theme === 'system' ? systemDark : prefs.theme === 'dark'
   const { scale, resetPositions } = prefs
@@ -169,7 +170,10 @@ export function usePortrait(
     let stale = false
     const render = async () => {
       if (stale) return
-      if (!visible) return invoke<void>('hide_portrait')
+      if (!visible) {
+        placed(undefined)
+        return invoke<void>('hide_portrait')
+      }
       const src = art || original
       if (!cache.current.has(src)) cache.current.set(src, load(src))
       const [image, screens, monitor] = await Promise.all([
@@ -180,16 +184,22 @@ export function usePortrait(
       if (stale) return
       const old = readPosition('portrait', resetPositions)
       const layout = portraitLayout(!old && monitor ? [monitor] : screens, old, scale)
-      const label = attention
-        ? prefs.decisionReminder === 'count'
-          ? String(attention)
-          : '待处理 · ' + attention
-        : activityLabels[status] + (pending ? ' · 待合入 ' + pending : '')
+      const label =
+        prefs.bubbleMode !== 'off' && !(attention && prefs.decisionReminder === 'count')
+          ? ''
+          : attention
+            ? prefs.decisionReminder === 'count'
+              ? String(attention)
+              : '待处理 · ' + attention
+            : activityLabels[status] + (pending ? ' · 待合入 ' + pending : '')
       const { pixels, metrics } = draw(image, portrait, style, !!art, target, layout, label, dark)
       await invoke('paint_portrait', pixels, {
         headers: { 'x-portrait': JSON.stringify({ ...metrics, attention: !!attention }) },
       })
-      if (!stale) rememberPosition('portrait', layout.bounds, resetPositions)
+      if (!stale) {
+        rememberPosition('portrait', layout.bounds, resetPositions)
+        placed(layout)
+      }
     }
     const schedule = () => {
       queue.current = queue.current.then(render).catch((e) => {
@@ -215,6 +225,7 @@ export function usePortrait(
     pending,
     attention,
     prefs.decisionReminder,
+    prefs.bubbleMode,
     portrait,
     style,
     target,
@@ -222,7 +233,8 @@ export function usePortrait(
     art,
     onError,
   ])
-  return () => {
+  function shufflePose() {
     if (status === 'idle') setIdle((old) => nextIdle(old))
   }
+  return { shufflePose, position: visible ? position : undefined, systemDark }
 }

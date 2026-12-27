@@ -1,0 +1,173 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { advance, resting, statusOf, type Activity } from '../src/activity.ts'
+import { thoughtPreview, bubbleLine, enqueue, enqueueAction, settled } from '../src/bubble.ts'
+import { bubbleLayout, portraitLayout, chatLayout, type Rect, type Screen } from '../src/windowLayout.ts'
+
+const options = { bubbleMode: 'both', bubblePrivacy: true }
+const text = (raw: string) => ({ type: 'text', modality: 'text', raw })
+function event(name: string, data: unknown = {}, run = 'r') {
+  return { event: name, data, session_id: 'chat', worker_id: 'w', run_id: run, request_id: 'p' }
+}
+function step(a: Activity, name: string, data: unknown = {}, now = 0, run = 'r') {
+  return advance(
+    a,
+    'chat',
+    { type: 'event', session: 'chat', envelope: event(name, data, run) },
+    options,
+    now,
+  )
+}
+const start = step(resting, 'run_started')
+const thought = { reasoning: text('核对项目配置。还有其他内容。'), content: [text('正文')] }
+const read = { name: 'read_text', arguments: { path: 'D:/work/package.json' } }
+
+test('only text in the optional preview is eligible, never content, code or credentials', () => {
+  assert.equal(thoughtPreview(thought.reasoning, true), '核对项目配置。')
+  for (const v of [
+    null,
+    {},
+    { raw: 'invalid' },
+    { ...text('hidden'), omitted: true },
+    { ...text('binary'), type: 'binary' },
+    text('API_KEY=abc'),
+    text('检查密钥。'),
+    text('https://www.example.org'),
+    text('C:\\private\\code.rs'),
+    text('检查 a@example.com'),
+    text('git push origin main'),
+  ]) {
+    assert.equal(thoughtPreview(v, true), '')
+  }
+  assert.equal(step(start, 'model_response', { content: thought.content }).cues, undefined)
+  assert.equal(bubbleLine('thinking', 'both', 0)?.text, '思考中')
+})
+
+test('late results do not cut off a thought or restart its reading interval', () => {
+  const first = step(start, 'model_response', thought, 20)
+  const next = step(first, 'tool_calls', [read], 21)
+  const returned = step(next, 'tool_results', [{ output: { raw: 'untrusted details' } }], 25)
+  const done = step(returned, 'run_finished', { status: 'completed' }, 32)
+  assert.equal(statusOf(done), 'done')
+  assert.deepEqual(
+    done.cues?.map((c) => c.text),
+    ['核对项目配置。', '读取 package.json'],
+  )
+  const [t, a] = done.cues!
+  assert.equal(t.until, first.cues![0].until)
+  assert.ok(t.until > 2100 && t.until <= 3220)
+  assert.equal(a.until - t.until, 2000)
+  assert.equal(bubbleLine('done', 'both', 0, t)?.kind, 'thought')
+  assert.equal(bubbleLine('done', 'both', 0, a)?.kind, 'read')
+  assert.equal(bubbleLine('done', 'both', 0)?.kind, 'done')
+  assert.equal(bubbleLine('working', 'status', 0, a)?.text, '执行中')
+  assert.equal(bubbleLine('working', 'off', 0, a), undefined)
+})
+
+test('bursts merge, keep the currently visible cue and bound waiting time', () => {
+  const one = enqueueAction(undefined, [read], 100, options)!
+  const three = enqueueAction(one, [read, read], 180, options)!
+  assert.equal(three.length, 1)
+  assert.equal(three[0].text, '正在读取 3 个文件')
+  assert.equal(three[0].until, one[0].until)
+  assert.equal(settled(three, 400)?.[0].text, three[0].text)
+  let queue = three
+  for (let i = 0; i < 100; i++) queue = enqueue(queue, { kind: 'thought', text: '片段 ' + i }, 200 + i)
+  assert.equal(queue.length, 3)
+  assert.equal(queue[0], three[0])
+  assert.deepEqual(
+    queue.slice(1).map((c) => c.text),
+    ['片段 98', '片段 99'],
+  )
+  assert.ok(queue.at(-1)!.until <= 2100 + 2 * 3200)
+  assert.equal(enqueue(queue, { kind: 'read', text: 'new' }, 10000).length, 1)
+})
+
+test('actions use a safe description independent of arguments, previews and raw output', () => {
+  const run = {
+    name: 'run_command',
+    security: 'require_confirm',
+    arguments: { command: 'npm test --token secret' },
+  }
+  const approved = enqueueAction(undefined, [run], 0, options, true)!
+  assert.equal(approved[0].text, '正在运行项目测试')
+  assert.doesNotMatch(JSON.stringify(approved), /npm|token|secret/)
+  assert.match(enqueueAction(undefined, [run], 0, options)![0].text, /准备/)
+  const path = { name: 'read_text', arguments: { path: 'C:\\Users\\name\\customer.xlsx' } }
+  assert.equal(enqueueAction(undefined, [path], 0, options)![0].text, '正在读取文件')
+  assert.equal(
+    enqueueAction(undefined, [path], 0, { ...options, bubblePrivacy: false })![0].text,
+    '正在读取 customer.xlsx',
+  )
+  assert.equal(enqueueAction(undefined, [read], 0, { ...options, bubbleMode: 'thought' }), undefined)
+})
+
+test('approval, questions, cancellation and disconnect clear the queue. Replay stays quiet', () => {
+  const a = step(start, 'model_response', thought)
+  assert.ok(a.cues?.length)
+  const waiting = advance(
+    a,
+    'chat',
+    { type: 'confirmation', open: true, session: 'chat', confirmation: { confirmation_id: 'one' } },
+    options,
+    10,
+  )
+  assert.equal(statusOf(waiting), 'waiting')
+  assert.equal(waiting.cues, undefined)
+  assert.equal(bubbleLine('waiting', 'both', 1, a.cues![0])?.kind, 'wait')
+  assert.equal(
+    advance(a, 'chat', { type: 'questions', session: 'chat', questions: [{}] }, options, 15).cues,
+    undefined,
+  )
+  assert.equal(step(a, 'run_finished', { status: 'cancelled' }).cues, undefined)
+  assert.equal(advance(a, 'chat', { type: 'connection', connected: false, session: 'chat' }), resting)
+  assert.equal(step(a, 'tool_calls', [read], 100, 'other'), a)
+  assert.equal(
+    advance(
+      a,
+      'chat',
+      {
+        type: 'subscribed',
+        session: { session_id: 'chat', connected: true, spec: {} },
+        transcript: [event('run_started'), event('model_response', thought), event('tool_calls', [read])],
+      },
+      options,
+      50,
+    ).cues,
+    undefined,
+  )
+})
+
+test('bubble placement respects chat, approval, head and taskbar at both DPIs', () => {
+  const screens: Screen[] = [
+    { scaleFactor: 1.5, workArea: { position: { x: 0, y: 0 }, size: { width: 2560, height: 1528 } } },
+    {
+      scaleFactor: 1.25,
+      workArea: { position: { x: -1920, y: -150 }, size: { width: 1920, height: 1010 } },
+    },
+  ]
+  const overlaps = (a: Rect, b: Rect) =>
+    a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height
+  for (const x of [-1890, -380, 20, 2200]) {
+    const pet = portraitLayout(screens, { x, y: 420, width: 245, height: 360 }, 100)
+    const { bounds: p, work, dpi } = pet
+    const chat = chatLayout(screens, undefined, p, 440, 520)
+    const popup = { ...chat, y: chat.y - 100, height: 100 }
+    const { bounds: r, tip } = bubbleLayout(pet, Math.round(138 * dpi), Math.round(58 * dpi), [
+      chat,
+      popup,
+    ])!
+    assert.ok(
+      r.x >= work.x &&
+        r.y >= work.y &&
+        r.x + r.width <= work.x + work.width &&
+        r.y + r.height <= work.y + work.height,
+    )
+    assert.ok(tip > 0 && tip < r.width)
+    assert.ok(!overlaps(r, chat) && !overlaps(r, popup))
+    assert.ok(
+      r.y + r.height <= p.y + Math.round(38 * dpi) || r.x + r.width <= p.x || r.x >= p.x + p.width,
+    )
+    assert.equal(bubbleLayout(pet, 200, 80, [work]), undefined)
+  }
+})

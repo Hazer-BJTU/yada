@@ -12,7 +12,7 @@ use tauri::{
 };
 use windows_sys::{
     Win32::{
-        Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, SIZE, WPARAM},
+        Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, WPARAM},
         Graphics::Gdi::*,
         System::LibraryLoader::GetModuleHandleW,
         UI::WindowsAndMessaging::*,
@@ -54,15 +54,7 @@ impl Frame {
         {
             return Err("无效的人物图层".into());
         }
-        // Canvas supplies straight RGBA. A top-down Windows DIB uses premultiplied BGRA.
-        let mut pixels = bytes.to_vec();
-        for p in pixels.as_chunks_mut::<4>().0 {
-            let alpha = u32::from(p[3]);
-            p.swap(0, 2);
-            for c in &mut p[..3] {
-                *c = ((u32::from(*c) * alpha + 127) / 255) as u8;
-            }
-        }
+        let pixels = crate::layered::premultiply(bytes);
         Ok(Self { metrics, pixels })
     }
     fn button(&self, x: i32, y: i32) -> Option<&'static str> {
@@ -77,73 +69,12 @@ impl Frame {
     }
     fn present(&self, hwnd: HWND, hover: bool, place: bool) -> Result<(), String> {
         let r = self.metrics.bounds;
-        let size = SIZE {
-            cx: r.width,
-            cy: r.height,
-        };
-        let dst = POINT { x: r.x, y: r.y };
-        let info = BITMAPINFO {
-            bmiHeader: BITMAPINFOHEADER {
-                biSize: size_of::<BITMAPINFOHEADER>() as u32,
-                biWidth: r.width,
-                biHeight: -r.height,
-                biPlanes: 1,
-                biBitCount: 32,
-                biCompression: BI_RGB,
-                ..Default::default()
-            },
-            ..Default::default()
-        };
-        let blend = BLENDFUNCTION {
-            BlendOp: AC_SRC_OVER as u8,
-            BlendFlags: 0,
-            SourceConstantAlpha: 255,
-            AlphaFormat: AC_SRC_ALPHA as u8,
-        };
-        let bytes = (r.width * r.height * 4) as usize;
         let bar = if hover {
             (r.width * self.metrics.bar * 4) as usize
         } else {
             0
         };
-        // SAFETY: Frame::new verified the dimensions and both source ranges.
-        // Only the GUI thread owns hwnd. Restore the previous bitmap before
-        // deleting the DIB. UpdateLayeredWindow presents the completed image atomically.
-        unsafe {
-            let dc = CreateCompatibleDC(null_mut());
-            if dc.is_null() {
-                return Err("无法创建绘图设备".into());
-            }
-            let mut bits = null_mut();
-            let bitmap = CreateDIBSection(dc, &info, DIB_RGB_COLORS, &mut bits, null_mut(), 0);
-            if bitmap.is_null() {
-                DeleteDC(dc);
-                return Err("无法创建人物位图".into());
-            }
-            let data = std::slice::from_raw_parts_mut(bits.cast::<u8>(), bytes);
-            data[..bar].copy_from_slice(&self.pixels[bytes..bytes + bar]);
-            data[bar..].copy_from_slice(&self.pixels[bar..bytes]);
-            let old = SelectObject(dc, bitmap);
-            let result = UpdateLayeredWindow(
-                hwnd,
-                null_mut(),
-                if place { &dst } else { null() },
-                &size,
-                dc,
-                &POINT::default(),
-                0,
-                &blend,
-                ULW_ALPHA,
-            );
-            let error = std::io::Error::last_os_error();
-            SelectObject(dc, old);
-            DeleteObject(bitmap);
-            DeleteDC(dc);
-            if result == 0 {
-                return Err(error.to_string());
-            }
-        }
-        Ok(())
+        crate::layered::present(hwnd, r, &self.pixels, bar, place, 255)
     }
 }
 
@@ -152,6 +83,7 @@ impl Portrait {
         if self.hovered.replace(show) == show {
             return;
         }
+        crate::bubble::hover(show);
         // SAFETY: the timer is scoped to this live window and handled on its thread.
         unsafe {
             if show {
@@ -234,6 +166,12 @@ impl Portrait {
                 return Some(0);
             }
             WM_ENTERSIZEMOVE => self.moving.set(true),
+            WM_WINDOWPOSCHANGED if self.moving.get() => {
+                // SAFETY: rect is writable and the portrait belongs to this thread.
+                if unsafe { GetWindowRect(self.hwnd, &mut rect) } != 0 {
+                    crate::bubble::follow(rect.left, rect.top)
+                }
+            }
             WM_EXITSIZEMOVE | WM_DISPLAYCHANGE | WM_DPICHANGED => {
                 if msg == WM_EXITSIZEMOVE {
                     self.moving.set(false);
@@ -323,6 +261,7 @@ pub fn install(app: &AppHandle) -> Result<(), String> {
 }
 
 pub fn destroy() {
+    crate::bubble::destroy();
     PET.with(|p| {
         if let Some(pet) = p.get() {
             // SAFETY: shutdown is dispatched on the window's owning thread.
@@ -332,6 +271,22 @@ pub fn destroy() {
         }
     })
 }
+// Read the actual window origin if a bitmap arrives in the middle of a drag.
+// A cleared frame means that hiding the portrait superseded the pending paint.
+pub fn bubble_anchor() -> Option<(i32, i32, bool)> {
+    PET.with(|p| {
+        let pet = p.get()?;
+        pet.frame.borrow().as_ref()?;
+        let mut rect = RECT::default();
+        // SAFETY: called on the portrait's GUI thread, rect is a valid output pointer.
+        (unsafe { GetWindowRect(pet.hwnd, &mut rect) } != 0).then_some((
+            rect.left,
+            rect.top,
+            pet.hovered.get(),
+        ))
+    })
+}
+
 pub fn pass_through(pass: bool) {
     PET.with(|p| {
         if let Some(pet) = p.get() {
@@ -370,6 +325,7 @@ async fn on_gui(window: WebviewWindow, frame: Option<Frame>) -> Result<(), Strin
                     unsafe {
                         ShowWindow(pet.hwnd, SW_HIDE);
                     }
+                    crate::bubble::hide_now();
                     pet.frame.take();
                     pet.hover(false);
                 }

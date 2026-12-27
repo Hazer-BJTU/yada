@@ -161,5 +161,12 @@ export function useDecisions(
   useEffect(() => {
     if (separate && started.current) void post().catch(error)
   }, [data, separate, rect?.x, rect?.y, rect?.width, rect?.height, layout])
-  return { inline: inline ? data : undefined, open, close, recover }
+  return {
+    inline: inline ? data : undefined,
+    open,
+    close,
+    recover,
+    chatBounds: chat,
+    decisionBounds: separate ? rect : undefined,
+  }
 }

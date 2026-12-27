@@ -73,7 +73,41 @@ export function portraitLayout(screens: Screen[], old: Rect | undefined, percent
     : work.x + work.width - margin - width
   const y = old ? old.y + old.height - height : work.y + work.height - margin - height
   const bounds = fit({ x, y, width, height }, work)
-  return { bounds, dpi, faceRight: bounds.x + bounds.width / 2 < work.x + work.width / 2 }
+  return { bounds, work, dpi, faceRight: bounds.x + bounds.width / 2 < work.x + work.width / 2 }
+}
+
+export type PortraitPosition = ReturnType<typeof portraitLayout>
+
+// The visible character starts below a reserved 38 px hover toolbar. Use the
+// head as the anchor, but leave the entire toolbar and both panels usable.
+export function bubbleLayout(pet: PortraitPosition, width: number, height: number, obstacles: Rect[]) {
+  const { bounds: b, work, dpi, faceRight } = pet
+  const gap = Math.round(6 * dpi)
+  const center = Math.round(b.x + b.width / 2)
+  const bar = Math.round(38 * dpi)
+  const body = { ...b, y: b.y + bar, height: b.height - bar }
+  const top = body.y - gap - height
+  const inset = Math.round(0.15 * b.width)
+  const candidates = [
+    { x: center - inset - width, y: top, side: 'left' },
+    { x: center + inset, y: top, side: 'right' },
+    { x: center - Math.round(width / 2), y: top, side: 'above' },
+    { x: b.x - gap - width, y: b.y + Math.round(40 * dpi), side: 'left' },
+    { x: b.x + b.width + gap, y: b.y + Math.round(40 * dpi), side: 'right' },
+  ] as const
+  const choices = candidates
+    .map(({ x, y, side }, i) => {
+      const rect = fit({ x, y, width, height }, work)
+      const covered = obstacles.reduce((n, r) => n + overlap(rect, r), 0)
+      const shift = Math.abs(x - rect.x) + Math.abs(y - rect.y)
+      const preference = i < 2 ? (faceRight === (side === 'right') ? 0 : 1) : i
+      return { bounds: rect, score: covered * 100 + shift / dpi + preference }
+    })
+    .filter((c) => !overlap(body, c.bounds) && c.bounds.width === width && c.bounds.height === height)
+  const bounds = choices.sort((a, b) => a.score - b.score)[0]?.bounds
+  if (!bounds || obstacles.some((r) => overlap(bounds, r))) return
+  const tip = clamp(center - bounds.x, Math.round(22 * dpi), width - Math.round(22 * dpi))
+  return { bounds, tip, direction: Math.sign(center - bounds.x - tip) }
 }
 export function chatLayout(
   screens: Screen[],

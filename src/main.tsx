@@ -84,7 +84,7 @@ function App() {
     () => settings(true),
     (error) => (view ? view.report(error) : setError(error)),
   )
-  const { showChat, closeChat } = useDesktopAssistant(
+  const { showChat, closeChat, bubblePreview } = useDesktopAssistant(
     view,
     sessions,
     modal || busy ? [] : list.map((s) => s.session_id),
@@ -111,6 +111,7 @@ function App() {
   useEffect(() => applyTheme(preferences.theme), [preferences.theme])
   const prefs = showSettings && (
     <PreferencesDialog
+      bubblePreview={bubblePreview}
       value={preferences}
       meta={meta}
       save={setPreferences}

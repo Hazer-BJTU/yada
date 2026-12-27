@@ -6,6 +6,7 @@ import { speechDefaults } from './voice'
 import { SpeechSettings } from './SpeechSettings'
 import { engineInfo } from './sherpa'
 import type { Meta } from './api'
+import { bubbleModes } from './bubble'
 
 const key = 'desktop.preferences.v2'
 const shortcutDefaults = {
@@ -41,6 +42,12 @@ export const defaults = {
   messageLimit: 30,
   messageMotion: true,
   decisionReminder: 'auto',
+  bubbleMode: 'both',
+  bubbleTheme: 'chat',
+  bubbleWidth: 236,
+  bubbleLines: 2,
+  bubbleMotion: true,
+  bubblePrivacy: true,
   shortcuts: shortcutDefaults,
   sendKey: 'enter',
   avoid: true,
@@ -77,6 +84,14 @@ export function loadPreferences(): Preferences {
     if (!['auto', 'pet', 'count'].includes(p.decisionReminder))
       p.decisionReminder = defaults.decisionReminder
     if (typeof p.messageMotion !== 'boolean') p.messageMotion = true
+    if (!Object.hasOwn(bubbleModes, p.bubbleMode)) p.bubbleMode = defaults.bubbleMode
+    if (!['chat', 'dark', 'light'].includes(p.bubbleTheme)) p.bubbleTheme = defaults.bubbleTheme
+    if (![1, 2, 3].includes(p.bubbleLines)) p.bubbleLines = defaults.bubbleLines
+    p.bubbleWidth = Number.isFinite(p.bubbleWidth)
+      ? Math.min(320, Math.max(160, Math.round(p.bubbleWidth)))
+      : defaults.bubbleWidth
+    if (typeof p.bubblePrivacy !== 'boolean') p.bubblePrivacy = true
+    if (typeof p.bubbleMotion !== 'boolean') p.bubbleMotion = true
     for (const id of actions)
       if (typeof p.shortcuts[id] !== 'string') p.shortcuts[id] = shortcutDefaults[id]
     for (const k of sizeKeys) {
@@ -94,12 +109,14 @@ export function applyTheme(value: string) {
     value === 'system' ? (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light') : value
 }
 export function PreferencesDialog({
+  bubblePreview,
   value,
   save,
   close,
   meta,
 }: {
   value: Preferences
+  bubblePreview: { allowed: boolean; playing: boolean; toggle: (prefs: Preferences) => void }
   save: (p: Preferences) => void
   close: () => void
   meta?: Meta
@@ -279,6 +296,7 @@ export function PreferencesDialog({
               chatWidth: defaults.chatWidth,
               chatHeight: defaults.chatHeight,
               chatFont: defaults.chatFont,
+              bubbleWidth: defaults.bubbleWidth,
             })
           }
         >
@@ -361,6 +379,98 @@ export function PreferencesDialog({
         />
       </label>
       <small>拖动人物或对话顶部可分别移动。对话会保持可见，可能出现在桌面截图中。</small>
+      <div className="row">
+        <h3>桌宠气泡</h3>
+        <div className="grow" />
+        <button
+          className="link"
+          disabled={!bubblePreview.allowed || (!bubblePreview.playing && p.bubbleMode === 'off')}
+          type="button"
+          title="在空闲的桌宠上演示当前设置，不会运行实际任务"
+          onClick={() => bubblePreview.toggle(p)}
+        >
+          {bubblePreview.playing ? '停止预览' : '预览气泡'}
+        </button>
+      </div>
+      {bubblePreview.playing && <small>正在桌宠上播放示例，没有发送请求。</small>}
+      <div className="settings-pair">
+        <label>
+          显示内容
+          <select value={p.bubbleMode} onChange={(e) => set({ ...p, bubbleMode: e.target.value })}>
+            {Object.entries(bubbleModes).map(([key, label]) => (
+              <option key={key} value={key}>
+                {label}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label>
+          气泡主题
+          <select
+            disabled={p.bubbleMode === 'off'}
+            value={p.bubbleTheme}
+            onChange={(e) => set({ ...p, bubbleTheme: e.target.value })}
+          >
+            <option value="chat">跟随对话窗口</option>
+            <option value="light">浅色</option>
+            <option value="dark">暗色</option>
+          </select>
+        </label>
+      </div>
+      {p.bubbleMode !== 'off' && (
+        <>
+          <label className="size-control">
+            最大宽度
+            <input
+              type="range"
+              min={160}
+              max={320}
+              step={4}
+              aria-label="气泡最大宽度"
+              value={p.bubbleWidth}
+              onChange={(e) => set({ ...p, bubbleWidth: Number(e.target.value) })}
+            />
+            <output>{p.bubbleWidth} px</output>
+          </label>
+          <label className="size-control">
+            最多行数
+            <input
+              type="range"
+              min={1}
+              max={3}
+              aria-label="气泡最多行数"
+              value={p.bubbleLines}
+              onChange={(e) => set({ ...p, bubbleLines: Number(e.target.value) })}
+            />
+            <output>{p.bubbleLines} 行</output>
+          </label>
+          <label className="toggle">
+            气泡动效
+            <input
+              type="checkbox"
+              role="switch"
+              checked={p.bubbleMotion}
+              onChange={(e) => set({ ...p, bubbleMotion: e.target.checked })}
+            />
+          </label>
+          {p.bubbleMode !== 'status' && (
+            <>
+              <label className="toggle">
+                过滤敏感片段
+                <input
+                  type="checkbox"
+                  role="switch"
+                  checked={p.bubblePrivacy}
+                  onChange={(e) => set({ ...p, bubblePrivacy: e.target.checked })}
+                />
+              </label>
+              <small>
+                仅在模型提供思考预览时显示片段。过滤可能有遗漏，分享屏幕时建议选择仅显示状态。气泡不显示命令原文和工具输出。
+              </small>
+            </>
+          )}
+        </>
+      )}
       <h3>语音输入</h3>
       <div className="settings-pair">
         <label>

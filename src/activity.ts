@@ -1,4 +1,13 @@
 import type { Frame } from './api.ts'
+import {
+  enqueue,
+  enqueueAction,
+  settled,
+  thoughtPreview,
+  canThink,
+  type Cue,
+  type BubbleOptions,
+} from './bubble.ts'
 
 export const idlePoses = ['idle', 'smile', 'hair'] as const
 export type IdlePose = (typeof idlePoses)[number]
@@ -38,6 +47,7 @@ export type Activity = {
   run: string
   approvals: string[]
   question: boolean
+  cues?: Cue[]
 }
 export const resting: Activity = { phase: 'idle', run: '', approvals: [], question: false }
 
@@ -61,7 +71,13 @@ export function poseFor(status: Status, idle: IdlePose): Pose {
   }
 }
 
-function worker(current: Activity, event: NonNullable<Frame['envelope']>, replay: boolean): Activity {
+function worker(
+  current: Activity,
+  event: NonNullable<Frame['envelope']>,
+  replay: boolean,
+  options?: BubbleOptions,
+  now = 0,
+): Activity {
   const run = event.run_id || ''
   switch (event.event) {
     case 'run_started':
@@ -72,18 +88,37 @@ function worker(current: Activity, event: NonNullable<Frame['envelope']>, replay
   }
   if (run && current.run && run !== current.run) return current
   switch (event.event) {
+    case 'model_response': {
+      if (replay || !current.run || !options || !canThink(options.bubbleMode)) return current
+      const text = thoughtPreview(event.data?.reasoning, options.bubblePrivacy)
+      return text ? { ...current, cues: enqueue(current.cues, { kind: 'thought', text }, now) } : current
+    }
     case 'tool_calls':
+      return {
+        ...current,
+        run: run || current.run,
+        phase: 'working',
+        cues: replay ? undefined : enqueueAction(current.cues, event.data, now, options),
+      }
     case 'tool_results':
       return {
         ...current,
         run: run || current.run,
-        phase: event.event === 'tool_calls' ? 'working' : 'thinking',
+        phase: 'thinking',
+        cues: replay ? undefined : settled(current.cues, now),
       }
     case 'run_finished': {
       if (replay) return resting
       const status = event.data?.status
       return {
         ...resting,
+        cues:
+          status === 'completed'
+            ? settled(
+                current.cues?.filter((c) => c.until > now),
+                now,
+              )
+            : undefined,
         phase: status === 'completed' ? 'done' : status === 'cancelled' ? 'cancelled' : 'failed',
       }
     }
@@ -93,14 +128,20 @@ function worker(current: Activity, event: NonNullable<Frame['envelope']>, replay
 }
 
 // Observe only the selected session. A replay can restore work in progress but never celebrates old work.
-export function advance(current: Activity, id: string, frame: Frame): Activity {
+export function advance(
+  current: Activity,
+  id: string,
+  frame: Frame,
+  options?: BubbleOptions,
+  now = Date.now(),
+): Activity {
   if (!id) return resting
   if (
     frame.type === 'subscribed' &&
     typeof frame.session === 'object' &&
     frame.session?.session_id === id
   ) {
-    let state = frame.replay_reset ? resting : current
+    let state = frame.replay_reset ? resting : { ...current, cues: undefined }
     for (const env of frame.transcript ?? []) {
       if (env.session_id === id) state = worker(state, env, true)
     }
@@ -110,7 +151,9 @@ export function advance(current: Activity, id: string, frame: Frame): Activity {
   if (frame.session !== id) return current
   switch (frame.type) {
     case 'event':
-      return frame.envelope?.session_id === id ? worker(current, frame.envelope, false) : current
+      return frame.envelope?.session_id === id
+        ? worker(current, frame.envelope, false, options, now)
+        : current
     case 'connection':
       return frame.connected === false ? resting : current
     case 'confirmation': {
@@ -118,11 +161,19 @@ export function advance(current: Activity, id: string, frame: Frame): Activity {
       const approvals = current.approvals.filter((k) => k !== key)
       if (frame.open) approvals.push(key)
       else if (approvals.length === current.approvals.length) return current
-      return { ...current, approvals, phase: 'working' }
+      return {
+        ...current,
+        approvals,
+        phase: 'working',
+        cues:
+          !frame.open && frame.confirmation?.decision === 'approved' && !approvals.length
+            ? enqueueAction(undefined, [frame.confirmation.call], now, options, true)
+            : undefined,
+      }
     }
     case 'questions':
       if (!frame.questions?.length && !current.question) return current
-      return { ...current, question: !!frame.questions?.length, phase: 'working' }
+      return { ...current, question: !!frame.questions?.length, phase: 'working', cues: undefined }
     default:
       return current
   }
