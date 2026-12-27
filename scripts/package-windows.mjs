@@ -6,12 +6,13 @@ import { stageAsr, speechFiles } from './windows-asr.mjs'
 
 const option = (flag) => process.argv.includes(flag)
 const whale = !option('--no-whale')
-const bin = whale ? 'yada' : 'yada-no-whale'
+const suffix = whale ? '' : '-no-third-party-characters'
+const bin = 'yada' + suffix
 const cfg = JSON.parse(readFileSync(join(root, 'src-tauri/tauri.conf.json'), 'utf8'))
 const cli = join(root, 'node_modules/@tauri-apps/cli/tauri.js')
 const dist = join(root, 'src-tauri/target/release')
 const out = join(root, 'build/windows')
-const base = 'YADA-' + cfg.version + '-windows-x64' + (whale ? '' : '-no-whale')
+const base = 'YADA-' + cfg.version + '-windows-x64' + suffix
 const entries = speechFiles.map((name) => 'asr/' + name)
 entries.push('ICON-LICENSE.txt')
 if (whale) entries.push('WHALE-CREDITS.txt')

@@ -1,6 +1,10 @@
-# <img src="src-tauri/icons/icon.svg" width="24" height="24" alt="" /> YADA · Yet Another Desktop Agent
+<p align="center">
+  <img src="assets/yada.svg" alt="YADA · Yet Another Desktop Agent" width="520">
+</p>
 
-简体中文 · [English](README.en.md)
+<p align="center">
+  <a href="https://github.com/Hazer-BJTU/yada/releases"><strong>下载 Windows 版</strong></a> · <a href="README.en.md">English</a>
+</p>
 
 YADA 是连接本机 [Simplex](https://github.com/Hazer-BJTU/simplex-cpp) 的 Windows 桌面助手。悬浮对话和桌宠可以独立移动。桌宠支持自定义立绘，在思考、执行工具或等待确认时变换姿态。
 
@@ -11,11 +15,18 @@ YADA 是连接本机 [Simplex](https://github.com/Hazer-BJTU/simplex-cpp) 的 Wi
 - 通过 Simplex 使用子进程、子代理和[桌面控制](https://github.com/Hazer-BJTU/simplex-cpp/blob/v1.5.3/docs/deployment/computer-use.md)，分别授权截图、鼠标和键盘。
 - 支持中英文流式听写、长语音分段校正和全局快捷键。
 
-## 安装与配置
+## 下载与运行
 
-需要 Windows x64、WebView2、Visual C++ v14 x64 运行库，以及独立安装的 [Simplex Hub 和 Worker](https://github.com/Hazer-BJTU/simplex-cpp/blob/v1.5.3/docs/getting-started/installation.md#windows)（已验证 1.5.3）。按[上游说明](https://github.com/Hazer-BJTU/simplex-cpp/blob/v1.5.3/docs/deployment/hub.md)配置模型和凭据，运行 `simplex-hub.cmd`。准备好 [Tauri 2 Windows 环境](https://v2.tauri.app/start/prerequisites/)后，在仓库根目录依次运行 `npm ci`、`npm run build`。启动 `src-tauri/target/release/yada.exe`，保留旁边的 `asr/`。默认连接 `127.0.0.1:8800`，端口和可选的 `panel.token` 与 Hub 保持一致。
+从 [GitHub Releases](https://github.com/Hazer-BJTU/yada/releases) 下载 Windows x64 版。选 `-setup.exe` 安装，或将 `.zip` 完整解压后运行主程序，保留同目录的 `asr/` 文件夹。
+
+默认版包含原创角色和鲸鱼娘。只想保留原创角色时，选择文件名含 `no-third-party-characters` 的版本。两版都支持导入自己的立绘。
+
+- 运行 YADA 需要 [Microsoft Edge WebView2 运行时](https://developer.microsoft.com/zh-cn/microsoft-edge/webview2/#download)和 [Visual C++ v14 x64 运行库](https://aka.ms/vc14/vc_redist.x64.exe)。安装版会在缺少 WebView2 时联网安装。
+- 请另行安装 [Simplex Hub 和 Worker](https://github.com/Hazer-BJTU/simplex-cpp/blob/v1.5.3/docs/getting-started/installation.md#windows)（已验证 1.5.3）。Hub 需要 x64 Node.js 22.18 或更高版本。按 [Hub 说明](https://github.com/Hazer-BJTU/simplex-cpp/blob/v1.5.3/docs/deployment/hub.md)配置模型和凭据后，运行 `simplex-hub.cmd`。YADA 默认连接 `127.0.0.1:8800`，端口和可选的 `panel.token` 应与 Hub 一致。
 
 ## Sherpa-ONNX 本地听写（可选）
+
+使用语音输入时，需另行安装 Sherpa-ONNX 运行库并下载模型。
 
 **不确定时选 CPU**，下载 `win-x64-shared-MD-Release-no-tts-lib` 即可。需要 NVIDIA 加速时，按推理环境中实际安装的 CUDA 运行库选择对应的 GPU 包，两种 GPU 包都需要 cuDNN 9。使用下方默认的 uv 命令时选 **CUDA 13**。
 
@@ -25,7 +36,7 @@ YADA 是连接本机 [Simplex](https://github.com/Hazer-BJTU/simplex-cpp) 的 Wi
 | [CUDA 13 + cuDNN 9](https://github.com/k2-fsa/sherpa-onnx/releases/download/v2.0.4/sherpa-onnx-v2.0.4-cuda-13.x-cudnn-9.x-onnxruntime1.28.2-win-x64-cuda.tar.bz2) | `asr/cuda/lib/` | `YADA_ASR_CUDA_DIR` | 已实测 |
 | [CUDA 12.8 + cuDNN 9](https://github.com/k2-fsa/sherpa-onnx/releases/download/v2.0.4/sherpa-onnx-v2.0.4-cuda-12.x-cudnn-9.x-onnxruntime1.28.2-win-x64-cuda.tar.bz2) | `asr/cuda/lib/` | `YADA_ASR_CUDA_DIR` | 仅验证依赖解析 |
 
-表中三个[官方发行包](https://github.com/k2-fsa/sherpa-onnx/releases/tag/v2.0.4)的 `lib/` 均包含配套的 ONNX Runtime 1.28.2。将整个 `lib/` 放到 `yada.exe` 旁的 `asr/cpu/` 或 `asr/cuda/` 下，或将表中的环境变量设为 `lib/` 的绝对路径。不同包的 DLL 请分目录存放。
+表中三个[官方发行包](https://github.com/k2-fsa/sherpa-onnx/releases/tag/v2.0.4)的 `lib/` 均包含配套的 ONNX Runtime 1.28.2。将整个 `lib/` 放到主程序旁的 `asr/cpu/` 或 `asr/cuda/` 下，或将表中的环境变量设为 `lib/` 的绝对路径。不同包的 DLL 请分目录存放。
 
 <details>
 <summary>如何看懂 Sherpa-ONNX 发行包文件名</summary>

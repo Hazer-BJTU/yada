@@ -1,5 +1,5 @@
 {
-  "mainBinaryName": "yada-no-whale",
+  "mainBinaryName": "yada-no-third-party-characters",
   "build": {
     "beforeBuildCommand": "npm run build:web:no-whale",
     "frontendDist": "../dist-no-whale"

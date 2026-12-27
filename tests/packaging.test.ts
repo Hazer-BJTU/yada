@@ -37,13 +37,18 @@ for (const whale of [true, false]) {
     const args = ['scripts/package-windows.mjs', '--plan']
     if (!whale) args.push('--no-whale')
     const plan = JSON.parse(execFileSync(process.execPath, args, { encoding: 'utf8', windowsHide: true }))
+    const config = whale ? 'tauri.conf.json' : 'no-whale.json'
+    const { mainBinaryName = 'yada' } = JSON.parse(readFileSync('src-tauri/' + config, 'utf8'))
+    const suffix = whale ? '' : '-no-third-party-characters'
+    assert.equal(mainBinaryName, 'yada' + suffix)
     assert.deepEqual(plan.files, [
-      whale ? 'yada.exe' : 'yada-no-whale.exe',
+      mainBinaryName + '.exe',
       'asr/yada-asr.exe',
       'ICON-LICENSE.txt',
       ...(whale ? ['WHALE-CREDITS.txt'] : []),
     ])
-    assert.equal(plan.base.endsWith('-no-whale'), !whale)
+    const { version } = JSON.parse(readFileSync('package.json', 'utf8'))
+    assert.equal(plan.base, 'YADA-' + version + '-windows-x64' + suffix)
   })
 }
 test('version sync updates only the app, ASR and their root lockfile entries', () => {

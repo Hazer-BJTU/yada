@@ -1,6 +1,10 @@
-# <img src="src-tauri/icons/icon.svg" width="24" height="24" alt="" /> YADA · Yet Another Desktop Agent
+<p align="center">
+  <img src="assets/yada.svg" alt="YADA · Yet Another Desktop Agent" width="520">
+</p>
 
-[简体中文](README.md) · English
+<p align="center">
+  <a href="https://github.com/Hazer-BJTU/yada/releases"><strong>Download for Windows</strong></a> · <a href="README.md">简体中文</a>
+</p>
 
 YADA is a Windows desktop assistant for a local [Simplex](https://github.com/Hazer-BJTU/simplex-cpp) Hub. The floating chat and desktop companion move independently. The companion supports custom artwork and changes poses while thinking, running tools or waiting for approval.
 
@@ -11,11 +15,18 @@ YADA is a Windows desktop assistant for a local [Simplex](https://github.com/Haz
 - Use subprocesses, subagents and [desktop control](https://github.com/Hazer-BJTU/simplex-cpp/blob/v1.5.3/docs/deployment/computer-use.md) through Simplex, with separate permissions for screenshots, mouse and keyboard.
 - Dictate in English or Chinese with live previews, automatic segmentation and global shortcuts.
 
-## Installation and configuration
+## Download and run
 
-YADA requires Windows x64, WebView2, the Visual C++ v14 x64 Redistributable and a separate [Simplex Hub and Worker installation](https://github.com/Hazer-BJTU/simplex-cpp/blob/v1.5.3/docs/getting-started/installation.md#windows) (tested with 1.5.3). Follow the [Hub guide](https://github.com/Hazer-BJTU/simplex-cpp/blob/v1.5.3/docs/deployment/hub.md) to configure the model and credentials, then run `simplex-hub.cmd`. With the [Tauri 2 Windows prerequisites](https://v2.tauri.app/start/prerequisites/) in place, run `npm ci` followed by `npm run build` in the repository root. Start `src-tauri/target/release/yada.exe` with the adjacent `asr/` directory intact. The default address is `127.0.0.1:8800`. Match the port and optional `panel.token` to your Hub settings.
+Download the Windows x64 edition from [GitHub Releases](https://github.com/Hazer-BJTU/yada/releases). Choose the `-setup.exe` installer or extract the entire portable `.zip` and run the app. Keep the `asr/` folder beside the executable.
+
+The default edition includes the original companion and the whale companion. Files marked `no-third-party-characters` include only the original companion. Both editions support custom artwork.
+
+- YADA requires the [Microsoft Edge WebView2 Runtime](https://developer.microsoft.com/en-us/microsoft-edge/webview2/#download) and the [Visual C++ v14 x64 Redistributable](https://aka.ms/vc14/vc_redist.x64.exe). The installer downloads WebView2 if it is missing.
+- Install the [Simplex Hub and Worker](https://github.com/Hazer-BJTU/simplex-cpp/blob/v1.5.3/docs/getting-started/installation.md#windows) separately (tested with 1.5.3). The Hub requires x64 Node.js 22.18 or later. Follow the [Hub guide](https://github.com/Hazer-BJTU/simplex-cpp/blob/v1.5.3/docs/deployment/hub.md) to configure the model and credentials, then run `simplex-hub.cmd`. YADA connects to `127.0.0.1:8800` by default. Match the port and optional `panel.token` to your Hub settings.
 
 ## Local dictation with Sherpa-ONNX (optional)
+
+Only voice input requires the separate Sherpa-ONNX runtime and speech models.
 
 **If unsure, choose CPU** and download `win-x64-shared-MD-Release-no-tts-lib`. For NVIDIA acceleration, match the GPU build to the CUDA runtime installed in your inference environment. Both GPU builds require cuDNN 9. Choose **CUDA 13** for the default uv commands below.
 
@@ -25,7 +36,7 @@ YADA requires Windows x64, WebView2, the Visual C++ v14 x64 Redistributable and 
 | [CUDA 13 + cuDNN 9](https://github.com/k2-fsa/sherpa-onnx/releases/download/v2.0.4/sherpa-onnx-v2.0.4-cuda-13.x-cudnn-9.x-onnxruntime1.28.2-win-x64-cuda.tar.bz2) | `asr/cuda/lib/` | `YADA_ASR_CUDA_DIR` | Inference tested |
 | [CUDA 12.8 + cuDNN 9](https://github.com/k2-fsa/sherpa-onnx/releases/download/v2.0.4/sherpa-onnx-v2.0.4-cuda-12.x-cudnn-9.x-onnxruntime1.28.2-win-x64-cuda.tar.bz2) | `asr/cuda/lib/` | `YADA_ASR_CUDA_DIR` | Dependency resolution only |
 
-The [official builds](https://github.com/k2-fsa/sherpa-onnx/releases/tag/v2.0.4) above include ONNX Runtime 1.28.2 in `lib/`. Place that entire directory under `asr/cpu/` or `asr/cuda/` beside `yada.exe`, or set the corresponding environment variable to the absolute path of `lib/`. Keep DLLs from different packages in separate directories.
+The [official builds](https://github.com/k2-fsa/sherpa-onnx/releases/tag/v2.0.4) above include ONNX Runtime 1.28.2 in `lib/`. Place that entire directory under `asr/cpu/` or `asr/cuda/` beside the app executable, or set the corresponding environment variable to the absolute path of `lib/`. Keep DLLs from different packages in separate directories.
 
 <details>
 <summary>How to read Sherpa-ONNX release filenames</summary>

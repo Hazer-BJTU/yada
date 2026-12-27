@@ -1,0 +1,84 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="520" height="152" viewBox="0 0 520 152" role="img" aria-labelledby="title">
+  <title id="title">YADA · Yet Another Desktop Agent</title>
+  <metadata>Icon adapted from Simplex v4 · Copyright (c) 2026 Hazer · MIT · See ../src-tauri/icons/LICENSE.txt.</metadata>
+  <style>
+    #wordmark { fill: #202c36 }
+    #tagline { stroke: #526779 }
+    @media (prefers-color-scheme: dark) {
+      #wordmark { fill: #e6edf3 }
+      #tagline { stroke: #abbdce }
+    }
+  </style>
+  <!-- The application icon is embedded so the SVG works as a standalone image on GitHub. -->
+  <g transform="translate(22 8) scale(.265625)">
+    <defs>
+      <linearGradient id="porcelain" x1="0.27" y1="0" x2=".67" y2="1">
+        <stop stop-color="#fff"/><stop offset=".55" stop-color="#F7FAFE"/><stop offset="1" stop-color="#E0E9F4"/>
+      </linearGradient>
+      <linearGradient id="azure" x1=".15" y1="0" x2=".75" y2="1">
+        <stop stop-color="#179BF3"/><stop offset=".54" stop-color="#087FE3"/><stop offset="1" stop-color="#0068C8"/>
+      </linearGradient>
+      <linearGradient id="ink" x1="0" y1="0" x2=".6" y2="1">
+        <stop stop-color="#324352"/><stop offset="1" stop-color="#182634"/>
+      </linearGradient>
+      <linearGradient id="slate" x1="0" y1="0" x2=".8" y2="1">
+        <stop stop-color="#44586A"/><stop offset="1" stop-color="#243341"/>
+      </linearGradient>
+      <linearGradient id="mist" x1="0" y1="0" x2="0.8" y2="1">
+        <stop stop-color="#C7D5E2"/><stop offset="1" stop-color="#DCE5EE"/>
+      </linearGradient>
+    </defs>
+    <g id="tile">
+      <path d="M166 10H346C401 10 429 14 452 30C465 39 474 47 482 60C497 84 502 112 502 166V346C502 401 497 429 482 452C474 465 465 474 452 482C429 497 401 502 346 502H166C111 502 83 497 60 482C47 474 38 465 30 452C15 429 10 401 10 346V166C10 111 15 83 30 60C38 47 47 38 60 30C83 15 111 10 166 10Z" fill="url(#porcelain)" stroke="#CFD9E5" stroke-width="2"/>
+      <path d="M166 10H346C401 10 429 14 452 30C465 39 474 47 482 60C497 84 502 112 502 166V346C502 401 497 429 482 452C474 465 465 474 452 482C429 497 401 502 346 502H166C111 502 83 497 60 482C47 474 38 465 30 452C15 429 10 401 10 346V166C10 111 15 83 30 60C38 47 47 38 60 30C83 15 111 10 166 10Z" transform="translate(4 4) scale(.984375)" fill="none" stroke="white" stroke-opacity=".68" stroke-width="2"/>
+    </g>
+    <g id="yada" transform="translate(256 245) scale(1.045) translate(-256 -241)">
+      <path id="upper-ribbon" fill="url(#azure)" d="M228 256L191 242C164 232 154 211 170 185L223 101C241 72 276 70 296 103L362 213C373 231 362 244 343 237L334 234Q324 230 318 220L270 138Q259 119 248 138L210 199Q204 209 215 213L241 222Q258 228 251 245Q245 262 228 256Z"/>
+      <path id="left-ribbon" fill="url(#ink)" d="M150 266Q157 256 169 260L177 263Q194 269 185 282L137 351Q128 364 144 364H223C237 364 243 374 235 386L229 395Q223 404 210 404H128C86 404 69 370 92 336Z"/>
+      <path id="right-ribbon" fill="url(#slate)" d="M290 240L362 267Q376 272 383 284L421 346C440 377 423 404 390 404H284C270 404 264 394 272 382L278 373Q284 364 297 364H365Q380 364 372 351L347 311Q344 306 337 304L276 281Q259 275 265 259L267 253Q273 234 290 240Z"/>
+      <g id="facets">
+        <path id="upper-inset" fill="url(#mist)" d="M237 194L252 170Q259 159 266 171L290 212Q296 222 284 218L241 202Q233 199 237 194Z"/>
+        <path id="left-inset" fill="url(#mist)" d="M166 337L202 286Q208 277 219 281L277 302Q288 306 281 316L263 342Q257 350 247 350H173Q157 350 166 337Z"/>
+        <path id="blue-inset" fill="url(#azure)" d="M289 339L305 316Q309 310 317 313L330 318Q335 320 338 325L347 340Q353 350 341 350H295Q281 350 289 339Z"/>
+      </g>
+    </g>
+  </g>
+  <g id="wordmark" transform="translate(182 22)" fill-rule="evenodd">
+    <path d="M0 0H20L40 33L60 0H80L49 50V78H31V50Z"/>
+    <path id="a" d="M72 78L103 0H123L154 78H135L129 62H97L91 78ZM102.5 47H123.5L113 18Z"/>
+    <path d="M160 0H191C217 0 233 15.7 233 39S217 78 191 78H160ZM178 15.5V62.5H190C205.6 62.5 214.5 53.7 214.5 39S205.6 15.5 190 15.5Z"/>
+    <use href="#a" x="159"/>
+  </g>
+  <g id="tagline" transform="translate(183 117) scale(0.95472 1)" fill="none" stroke-width="1.85" stroke-linejoin="round" stroke-linecap="round">
+    <g aria-label="YET">
+      <path transform="translate(0 0)" d="M0 0L5.9 7.8 11.8 0M5.9 7.8V13"/>
+      <path transform="translate(15.45 0)" d="M8.8 0H.4V13H8.8M.4 6.25H7.7"/>
+      <path transform="translate(27.9 0)" d="M0 0H11M5.5 0V13"/>
+    </g>
+    <g aria-label="ANOTHER">
+      <path transform="translate(48.8 0)" d="M0 13L5.7 0H6.4L12.1 13M2.3 8.35H9.8"/>
+      <path transform="translate(64.55 0)" d="M.4 13V0H.6L9.7 13H9.8V0"/>
+      <path transform="translate(78.3 0)" d="M11.6 6.5C11.6 2.35 9.3-.22 5.8-.22S0 2.35 0 6.5 2.3 13.22 5.8 13.22 11.6 10.65 11.6 6.5Z"/>
+      <path transform="translate(93.55 0)" d="M0 0H11M5.5 0V13"/>
+      <path transform="translate(108.2 0)" d="M.4 0V13M9.8 0V13M.4 6.3H9.8"/>
+      <path transform="translate(122.05 0)" d="M8.8 0H.4V13H8.8M.4 6.25H7.7"/>
+      <path transform="translate(134.5 0)" d="M.4 13V0H5.4C8.2 0 9.55 1.35 9.55 3.8S8.1 7.55 5.4 7.55H.4M5.7 7.55L10 13"/>
+    </g>
+    <g aria-label="DESKTOP">
+      <path transform="translate(154.4 0)" d="M.4 0H4.15C8.15 0 10.4 2.45 10.4 6.5S8.15 13 4.15 13H.4Z"/>
+      <path transform="translate(168.45 0)" d="M8.8 0H.4V13H8.8M.4 6.25H7.7"/>
+      <path transform="translate(180.9 0)" d="M9.2 2.55C8.6.73 7.05-.22 4.8-.22 2.3-.22.55 1.15.55 3.1.55 5.15 2.1 5.75 4.9 6.38 8.1 7.1 9.55 7.95 9.55 9.95 9.55 12.04 7.59 13.22 4.92 13.22 2.45 13.22.66 12.15 0 10.15"/>
+      <path transform="translate(194.3 0)" d="M.4 0V13M10 0L.4 9.35M4.4 5.6L10.3 13"/>
+      <path transform="translate(208.25 0)" d="M0 0H11M5.5 0V13"/>
+      <path transform="translate(222.9 0)" d="M11.6 6.5C11.6 2.35 9.3-.22 5.8-.22S0 2.35 0 6.5 2.3 13.22 5.8 13.22 11.6 10.65 11.6 6.5Z"/>
+      <path transform="translate(238.15 0)" d="M.4 13V0H5.2C7.86 0 9.5 1.46 9.5 4S7.86 8 5.2 8H.4"/>
+    </g>
+    <g aria-label="AGENT">
+      <path transform="translate(257.55 0)" d="M0 13L5.7 0H6.4L12.1 13M2.3 8.35H9.8"/>
+      <path transform="translate(273.3 0)" d="M11 3.4C10.4 1.12 8.58-.22 5.85-.22 2.3-.22 0 2.35 0 6.5S2.3 13.22 5.85 13.22C9.3 13.22 11.3 10.95 11.3 7.3H6.4"/>
+      <path transform="translate(288.55 0)" d="M8.8 0H.4V13H8.8M.4 6.25H7.7"/>
+      <path transform="translate(301 0)" d="M.4 13V0H.6L9.7 13H9.8V0"/>
+      <path transform="translate(314.75 0)" d="M0 0H11M5.5 0V13"/>
+    </g>
+  </g>
+</svg>

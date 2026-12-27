@@ -95,10 +95,15 @@ jobs:
       - name: Generate SHA256SUMS.txt
         working-directory: build/windows
         run: |
-          $base = "YADA-$($env:TAG.Substring(1))-windows-x64"
-          $sums = foreach ($suffix in '-no-whale','') {
-            $report = Get-Content "$base$suffix.json" -Raw | ConvertFrom-Json
-            foreach ($name in "$base$suffix-setup.exe","$base$suffix.zip") {
+          $PSNativeCommandUseErrorActionPreference = $true
+          $plans = @(
+            node ../../scripts/package-windows.mjs --plan
+            node ../../scripts/package-windows.mjs --plan --no-whale
+          ) | ConvertFrom-Json
+          $sums = foreach ($base in $plans.base) {
+            $report = Get-Content "$base.json" -Raw | ConvertFrom-Json
+            if ("v$($report.app)" -ne $env:TAG) { throw "Version mismatch for $base" }
+            foreach ($name in "$base-setup.exe","$base.zip") {
               $sha = (Get-FileHash -LiteralPath $name -Algorithm SHA256).Hash.ToLowerInvariant()
               if ($sha -ne $report.files.Where({ $_.file -eq $name }).sha256) { throw "Invalid package $name" }
               "$sha  $name"
