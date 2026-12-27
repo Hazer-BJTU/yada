@@ -7,6 +7,7 @@ mod frame;
 mod hub;
 mod layered;
 mod portrait;
+mod runtime;
 mod speech;
 
 fn main() {
@@ -16,6 +17,7 @@ fn main() {
         .setup(desktop::tray)
         .plugin(tauri_plugin_dialog::init())
         .manage(hub::Hub::default())
+        .manage(runtime::Runtime::default())
         .manage(speech::Speech::default())
         .on_window_event(companion::window_event)
         .invoke_handler(tauri::generate_handler![
@@ -33,6 +35,9 @@ fn main() {
             speech::asr_configure,
             speech::asr_start,
             speech::asr_input,
+            runtime::runtime_status,
+            runtime::save_runtime,
+            runtime::runtime_control,
             hub::connect,
             hub::disconnect,
             hub::hub_call

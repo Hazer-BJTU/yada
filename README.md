@@ -22,7 +22,9 @@ YADA 是连接本机 [Simplex](https://github.com/Hazer-BJTU/simplex-cpp) 的 Wi
 默认版包含原创角色和鲸鱼娘。只想保留原创角色时，选择文件名含 `no-third-party-characters` 的版本。两版都支持导入自己的立绘。
 
 - 运行 YADA 需要 [Microsoft Edge WebView2 运行时](https://developer.microsoft.com/zh-cn/microsoft-edge/webview2/#download)和 [Visual C++ v14 x64 运行库](https://aka.ms/vc14/vc_redist.x64.exe)。安装版会在缺少 WebView2 时联网安装。
-- 请另行安装 [Simplex Hub 和 Worker](https://github.com/Hazer-BJTU/simplex-cpp/blob/v1.5.3/docs/getting-started/installation.md#windows)（已验证 1.5.3）。Hub 需要 x64 Node.js 22.18 或更高版本。按 [Hub 说明](https://github.com/Hazer-BJTU/simplex-cpp/blob/v1.5.3/docs/deployment/hub.md)配置模型和凭据后，运行 `simplex-hub.cmd`。YADA 默认连接 `127.0.0.1:8800`，端口和可选的 `panel.token` 应与 Hub 一致。
+- 请另行安装 [Simplex Hub 和 Worker](https://github.com/Hazer-BJTU/simplex-cpp/blob/v1.5.3/docs/getting-started/installation.md#windows)（已验证 1.5.3）。Hub 需要 x64 Node.js 22.18 或更高版本。按[上游说明](https://github.com/Hazer-BJTU/simplex-cpp/blob/v1.5.3/docs/deployment/hub.md)配置模型和凭据。
+
+YADA 默认检测 `127.0.0.1:8800`，复用已有 Hub，端口空闲时自动在后台启动本机 Hub。启用了 `panel.token` 的 Hub 需要连接时输入令牌。运行环境中的变量由 Windows 当前用户加密保存，只在 YADA 启动托管 Hub 时注入，Worker 和子进程也可能继承。修改变量后需重启托管 Hub。
 
 ## Sherpa-ONNX 本地听写（可选）
 

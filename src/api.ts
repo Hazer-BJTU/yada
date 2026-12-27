@@ -1,3 +1,4 @@
+import type { Preferences } from './settings'
 import { Channel, invoke } from '@tauri-apps/api/core'
 import type {
   ConfirmationPrompt,
@@ -34,6 +35,7 @@ export interface Session {
   computer_use?: { access: { observe: boolean; mouse: boolean; keyboard: boolean }; revision?: string }
 }
 export type Meta = {
+  managed?: boolean
   version: string
   capabilities: string[]
   transcript_epoch?: string
@@ -84,12 +86,18 @@ export interface Frame {
 export function call<T = void>(op: string, fields: Record<string, unknown> = {}) {
   return invoke<T>('hub_call', { action: { op, ...fields } })
 }
-export function connect(port: number, token: string, receive: (frame: Frame) => void) {
+export function connect(port: number, token: string, start: boolean, receive: (frame: Frame) => void) {
   const events = new Channel<Frame>()
   events.onmessage = receive
-  return invoke<Meta>('connect', { port, token, events })
+  return invoke<Meta>('connect', { port, token, start, events })
 }
 export const disconnect = () => invoke('disconnect')
 export function describe(error: unknown) {
   return error instanceof Error ? error.message : String(error)
+}
+
+export function registerShortcuts(p: Preferences) {
+  const keys = { ...p.shortcuts }
+  if (!p.speech.enabled) keys.voice = keys.hold = keys.cancel = ''
+  return invoke('set_shortcuts', { keys })
 }

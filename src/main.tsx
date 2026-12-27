@@ -1,12 +1,20 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useConversation } from './useConversation'
 import { outstanding } from './conversation'
 import { useVoice } from './voice'
-import { PreferencesDialog, registerShortcuts } from './Preferences'
 import { loadPreferences } from './settings'
 import { applyTheme } from './panelAppearance'
 import { createRoot } from 'react-dom/client'
 import { getCurrentWindow } from '@tauri-apps/api/window'
+import { confirm } from '@tauri-apps/plugin-dialog'
+import {
+  RuntimeAccess,
+  RuntimeDialog,
+  hubLabel,
+  runtimeControl,
+  runtimeStatus,
+  type RuntimeInfo,
+} from './Runtime'
 import {
   AlertCircle,
   ArrowRight,
@@ -23,12 +31,13 @@ import {
   Plug,
   RefreshCw,
   Settings2,
+  Server,
   Shield,
   Settings,
   PanelBottomClose,
   X,
 } from 'lucide-react'
-import { call, connect, describe, disconnect, feed } from './api'
+import { call, connect, describe, disconnect, feed, registerShortcuts } from './api'
 import type { Frame, Meta, Catalog, Session } from './api'
 import { identifier } from './config.ts'
 import type { Kind } from './config.ts'
@@ -43,6 +52,7 @@ import './style.css'
 import './desktop.css'
 import './panels.css'
 
+const PreferencesDialog = lazy(() => import('./Preferences'))
 const win = getCurrentWindow()
 type Page = Kind | 'sessions'
 const blank: Catalog = { worker: [], launch: [] }
@@ -53,6 +63,14 @@ function App() {
   const [preferences, setPreferences] = useState(loadPreferences)
   const [showSettings, settings] = useState(false)
   const [token, setToken] = useState('')
+  const [runtime, setRuntime] = useState<RuntimeInfo>()
+  const [environment, showEnvironment] = useState<{ variable?: string; bind?: (key: string) => void }>()
+  const [checking, check] = useState(true)
+  const [attempt, detect] = useState(0)
+  const firstProbe = useRef(true)
+  const lastRecovery = useRef(0)
+  const plannedStop = useRef(false)
+  const validPort = Number.isInteger(Number(port)) && Number(port) > 0 && Number(port) <= 65535
   const [catalog, setCatalog] = useState<Catalog>(blank)
   const [sessions, setSessions] = useState<Session[]>([])
   const [page, setPage] = useState<Page>('sessions')
@@ -113,13 +131,15 @@ function App() {
   }, [])
   useEffect(() => applyTheme(preferences.theme), [preferences.theme])
   const prefs = showSettings && (
-    <PreferencesDialog
-      bubblePreview={bubblePreview}
-      value={preferences}
-      meta={meta}
-      save={setPreferences}
-      close={() => settings(false)}
-    />
+    <Suspense fallback={null}>
+      <PreferencesDialog
+        bubblePreview={bubblePreview}
+        value={preferences}
+        meta={meta}
+        save={setPreferences}
+        close={() => settings(false)}
+      />
+    </Suspense>
   )
   const preferenceButton = (
     <button
@@ -152,11 +172,75 @@ function App() {
     }
   }
   useEffect(() => {
-    const unlisten = win.onCloseRequested(async (e) => {
-      if (dirty.current && !(await discardEdits())) e.preventDefault()
+    if (meta || !validPort) {
+      check(false)
+      return
+    }
+    let current = true
+    check(true)
+    const timer = window.setTimeout(
+      async () => {
+        try {
+          const state = await runtimeStatus(Number(port))
+          if (!current) return
+          setRuntime(state)
+          const automatic = firstProbe.current && state.settings.autoConnect
+          firstProbe.current = false
+          if (
+            automatic &&
+            (state.probe.kind === 'ready' || (state.probe.kind === 'idle' && state.settings.autoStart))
+          ) {
+            await join(state.settings.autoStart)
+          }
+        } catch (e) {
+          if (current) setError(describe(e))
+        } finally {
+          if (current) check(false)
+        }
+      },
+      firstProbe.current ? 0 : 180,
+    )
+    return () => {
+      current = false
+      clearTimeout(timer)
+    }
+  }, [port, meta, attempt])
+
+  useEffect(() => {
+    let exiting = false
+    const unlisten = win.listen('request-exit', async () => {
+      if (exiting) return
+      exiting = true
+      try {
+        const state = await runtimeStatus(0).catch(() => undefined)
+        if (dirty.current || (state?.managedPort && state.settings.stopOnExit)) {
+          await win.show()
+          await win.unminimize()
+          await win.setFocus()
+        }
+        if (dirty.current && !(await discardEdits())) return
+        if (
+          state?.managedPort &&
+          state.settings.stopOnExit &&
+          !(await confirm(
+            '退出会停止本应用托管的 Hub 和它的 Worker，正在执行的任务可能中断。确认退出？',
+            { title: '退出桌面助手', kind: 'warning', okLabel: '停止并退出', cancelLabel: '取消' },
+          ))
+        )
+          return
+        plannedStop.current = true
+        await runtimeControl('exit', 0)
+        await win.destroy()
+      } catch (e) {
+        plannedStop.current = false
+        setError(describe(e))
+        void win.show()
+      } finally {
+        exiting = false
+      }
     })
     return () => {
-      void unlisten.then((f) => f())
+      void unlisten.then((off) => off())
     }
   }, [])
   async function leave() {
@@ -170,7 +254,7 @@ function App() {
     closeChat()
     generation.current++
     load.current++
-    void disconnect().catch(() => {})
+    const done = disconnect().catch(() => {})
     setMeta(undefined)
     setSessions([])
     setCatalog(blank)
@@ -181,8 +265,10 @@ function App() {
     dirty.current = false
     setModal(undefined)
     setBusy(false)
+    detect((n) => n + 1)
+    return done
   }
-  async function join() {
+  async function join(start: boolean, credential = token) {
     const target = Number(port)
     if (!Number.isInteger(target) || target < 1 || target > 65535) {
       setError('请输入有效端口')
@@ -192,11 +278,35 @@ function App() {
     setError('')
     const seq = ++generation.current
     let timer: number | undefined
+    let owned = false
     function receive(m: Frame) {
       if (seq !== generation.current) return
       if (m.type === 'disconnected') {
         feed.dispatchEvent(new CustomEvent('frame', { detail: m }))
-        reset('与 Hub 的连接已断开，未确认的消息不会重发。请重新连接。')
+        if (plannedStop.current) return
+        const done = reset('与 Hub 的连接已断开，未确认的消息不会重发。请重新连接。')
+        if (owned) {
+          const expected = generation.current
+          window.setTimeout(async () => {
+            try {
+              await done
+              const state = await runtimeStatus(target)
+              if (
+                generation.current !== expected ||
+                !state.settings.autoRestart ||
+                plannedStop.current ||
+                state.managedPort ||
+                state.probe.kind !== 'idle' ||
+                Date.now() - lastRecovery.current < 60000
+              )
+                return
+              lastRecovery.current = Date.now()
+              await join(true, '')
+            } catch (e) {
+              if (generation.current === expected) setError(describe(e))
+            }
+          }, 1000)
+        }
         return
       }
       if (
@@ -225,7 +335,8 @@ function App() {
       feed.dispatchEvent(new CustomEvent('frame', { detail: m }))
     }
     try {
-      const info = await connect(target, token, receive)
+      const info = await connect(target, credential, start, receive)
+      owned = !!info.managed
       localStorage.setItem('hub.port', String(target))
       const [configs, state] = await Promise.all([
         call<Catalog>('catalog'),
@@ -248,11 +359,57 @@ function App() {
       setActive(selected?.session_id ?? '')
       setPage(selected ? 'sessions' : 'worker')
     } catch (e) {
-      if (seq === generation.current) reset(describe(e))
+      if (seq === generation.current) void reset(describe(e))
     } finally {
-      setBusy(false)
+      if (seq === generation.current) setBusy(false)
     }
   }
+  async function openRuntime(variable?: string, bind?: (name: string) => void) {
+    try {
+      const status = await runtimeStatus(validPort ? Number(port) : 0)
+      setRuntime(status)
+      showEnvironment({ variable, bind })
+    } catch (e) {
+      setError(describe(e))
+    }
+  }
+  async function control(restart: boolean) {
+    const target = runtime?.managedPort
+    if (!target) return
+    if (target !== Number(port) || !(await leave())) return
+    plannedStop.current = true
+    try {
+      await runtimeControl('stop', target)
+      showEnvironment(undefined)
+      await reset()
+      if (restart) await join(true, '')
+    } finally {
+      plannedStop.current = false
+    }
+  }
+  const runtimeButton = (
+    <button
+      type="button"
+      className="icon"
+      aria-label="运行环境"
+      title="运行环境"
+      disabled={busy}
+      onClick={() => void openRuntime()}
+    >
+      <Server />
+    </button>
+  )
+  const runtimePanel = environment && runtime && (
+    <RuntimeDialog
+      initial={runtime}
+      port={validPort ? Number(port) : 0}
+      variable={environment.variable}
+      bind={environment.bind}
+      close={() => showEnvironment(undefined)}
+      update={setRuntime}
+      control={control}
+    />
+  )
   const navigate = async (next: Page, id?: string) => {
     if (!(await leave())) return
     setPage(next)
@@ -373,7 +530,7 @@ function App() {
           className="join"
           onSubmit={(e) => {
             e.preventDefault()
-            void join()
+            void join(runtime?.probe.kind === 'idle')
           }}
         >
           <div className="row">
@@ -381,7 +538,17 @@ function App() {
             <div className="grow" />
             {preferenceButton}
           </div>
-          <p>请先启动本机的 Simplex Hub，再连接已有配置与会话。</p>
+          <p role="status">
+            {!validPort
+              ? '请输入有效端口'
+              : busy
+                ? '正在准备连接…'
+                : checking
+                  ? '正在检测本机服务…'
+                  : runtime
+                    ? hubLabel(runtime, Number(port))
+                    : '无法读取运行环境'}
+          </p>
           <Field label="Hub 地址">
             <span className="port">
               <span>127.0.0.1</span>
@@ -392,13 +559,22 @@ function App() {
                 type="number"
                 min="1"
                 max="65535"
-                onChange={(e) => setPort(e.target.value)}
+                disabled={busy}
+                onChange={(e) => {
+                  firstProbe.current = false
+                  generation.current++
+                  setError('')
+                  setToken('')
+                  check(true)
+                  setPort(e.target.value)
+                }}
               />
             </span>
           </Field>
           <Field label="面板令牌">
             <input
               type="password"
+              disabled={busy}
               autoComplete="off"
               placeholder="未启用验证时留空"
               value={token}
@@ -411,9 +587,34 @@ function App() {
               {error}
             </div>
           )}
-          <button disabled={busy} className="primary">
-            {busy ? '连接中…' : '连接 Hub'}
-            <ArrowRight />
+          <div className="row join-actions">
+            <button
+              type="button"
+              title="重新检测"
+              aria-label="重新检测"
+              disabled={busy || checking || !validPort}
+              onClick={() => {
+                setError('')
+                detect((n) => n + 1)
+              }}
+            >
+              <RefreshCw />
+            </button>
+            <button
+              disabled={busy || checking || !validPort || !runtime || runtime.probe.kind === 'blocked'}
+              className="primary grow"
+            >
+              {busy ? '连接中…' : runtime?.probe.kind === 'idle' ? '启动并连接' : '连接 Hub'}
+              <ArrowRight />
+            </button>
+          </div>
+          <button
+            type="button"
+            className="link runtime-open"
+            disabled={busy}
+            onClick={() => void openRuntime()}
+          >
+            运行环境设置
           </button>
           <small>
             <Shield />
@@ -421,6 +622,7 @@ function App() {
           </small>
         </form>
         {prefs}
+        {runtimePanel}
       </main>
     )
   const title =
@@ -449,7 +651,7 @@ function App() {
       />
     </label>
   ))
-  return (
+  const panel = (
     <main className="app">
       <aside>
         <button title="新建会话" className="primary new" onClick={() => openNew()}>
@@ -507,7 +709,7 @@ function App() {
         <div className="hub">
           <Plug />
           <span>
-            Hub {meta.version}
+            {meta.managed ? '托管' : '外部'} Hub {meta.version}
             <small>127.0.0.1:{meta.listen_port ?? port}</small>
           </span>
           <button
@@ -525,6 +727,7 @@ function App() {
         <header>
           <h1 title={title}>{title}</h1>
           <div className="grow" />
+          {runtimeButton}
           {preferenceButton}
           <AppearanceButton />
           <button className="icon" title="收起到托盘" onClick={() => void win.hide()}>
@@ -726,7 +929,18 @@ function App() {
           </section>
         </div>
       )}
+      {runtimePanel}
     </main>
+  )
+  return (
+    <RuntimeAccess.Provider
+      value={{
+        names: runtime?.settings.env.map((v) => v.name) ?? [],
+        edit: (name, bind) => void openRuntime(name, bind),
+      }}
+    >
+      {panel}
+    </RuntimeAccess.Provider>
   )
 }
 
@@ -753,7 +967,7 @@ function WindowControls() {
       <button title={maximized ? '还原' : '最大化'} onClick={() => void win.toggleMaximize()}>
         {maximized ? <Copy /> : <Square />}
       </button>
-      <button title="关闭窗口" onClick={() => void win.close()}>
+      <button title="收起主窗口" onClick={() => void win.hide()}>
         <X />
       </button>
     </div>

@@ -166,6 +166,10 @@ pub fn set_chat_window(
 
 pub fn window_event(window: &Window, event: &WindowEvent) {
     match (window.label(), event) {
+        ("main", WindowEvent::CloseRequested { api, .. }) => {
+            api.prevent_close();
+            let _ = window.hide();
+        }
         ("main", WindowEvent::Destroyed) => {
             crate::portrait::destroy();
             window.app_handle().exit(0)

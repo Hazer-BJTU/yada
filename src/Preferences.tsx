@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { invoke } from '@tauri-apps/api/core'
+import { registerShortcuts } from './api'
 import { X } from 'lucide-react'
 import { SpeechSettings } from './SpeechSettings'
 import { validateSpeech } from './sherpa'
@@ -16,12 +16,7 @@ const shortcutNames = {
 }
 type ShortcutId = keyof Preferences['shortcuts']
 const actions = Object.keys(shortcutNames) as ShortcutId[]
-export function registerShortcuts(p: Preferences) {
-  const keys = { ...p.shortcuts }
-  if (!p.speech.enabled) keys.voice = keys.hold = keys.cancel = ''
-  return invoke('set_shortcuts', { keys })
-}
-export function PreferencesDialog({
+export default function PreferencesDialog({
   bubblePreview,
   value,
   save,

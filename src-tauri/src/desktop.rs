@@ -87,9 +87,7 @@ pub fn tray(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
                 let _ = app.run_on_main_thread(move || crate::portrait::pass_through(pass));
             }
             "exit" => {
-                if let Some(w) = app.get_webview_window("main") {
-                    let _ = w.close();
-                }
+                let _ = app.emit_to("main", "request-exit", ());
             }
             _ => {}
         })

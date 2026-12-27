@@ -22,7 +22,9 @@ Download the Windows x64 edition from [GitHub Releases](https://github.com/Hazer
 The default edition includes the original companion and the whale companion. Files marked `no-third-party-characters` include only the original companion. Both editions support custom artwork.
 
 - YADA requires the [Microsoft Edge WebView2 Runtime](https://developer.microsoft.com/en-us/microsoft-edge/webview2/#download) and the [Visual C++ v14 x64 Redistributable](https://aka.ms/vc14/vc_redist.x64.exe). The installer downloads WebView2 if it is missing.
-- Install the [Simplex Hub and Worker](https://github.com/Hazer-BJTU/simplex-cpp/blob/v1.5.3/docs/getting-started/installation.md#windows) separately (tested with 1.5.3). The Hub requires x64 Node.js 22.18 or later. Follow the [Hub guide](https://github.com/Hazer-BJTU/simplex-cpp/blob/v1.5.3/docs/deployment/hub.md) to configure the model and credentials, then run `simplex-hub.cmd`. YADA connects to `127.0.0.1:8800` by default. Match the port and optional `panel.token` to your Hub settings.
+- Install the [Simplex Hub and Worker](https://github.com/Hazer-BJTU/simplex-cpp/blob/v1.5.3/docs/getting-started/installation.md#windows) separately (tested with 1.5.3). The Hub requires x64 Node.js 22.18 or later. Follow the [Hub guide](https://github.com/Hazer-BJTU/simplex-cpp/blob/v1.5.3/docs/deployment/hub.md) to configure the model and credentials.
+
+By default, YADA checks `127.0.0.1:8800` and connects to an existing Hub or starts one in the background if the port is free. Enter the panel token when connecting if `panel.token` is set. Windows encrypts saved environment variables for the current user. YADA passes them only to a Hub it starts, and workers and child processes may inherit them. Restart the managed Hub to apply changes.
 
 ## Local dictation with Sherpa-ONNX (optional)
 

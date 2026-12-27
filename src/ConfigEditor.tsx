@@ -11,6 +11,7 @@ import {
   Save,
   ShieldAlert,
 } from 'lucide-react'
+import { KeyVariable } from './Runtime'
 import { call, describe } from './api'
 import type { Catalog } from './api'
 import {
@@ -293,15 +294,7 @@ export function WorkerForm({ data, set }: { data: Worker; set: (form: Worker) =>
                     <option value="literal">直接填写</option>
                   </select>
                 </Field>
-                {p.keyMode === 'env' && (
-                  <Field label="环境变量名称" hint="变量需在 Hub 进程的环境中可用。">
-                    <input
-                      placeholder="MODEL_API_KEY"
-                      value={p.key}
-                      onChange={(e) => update({ key: e.target.value })}
-                    />
-                  </Field>
-                )}
+                {p.keyMode === 'env' && <KeyVariable name={p.key} change={(key) => update({ key })} />}
                 {p.keyMode === 'literal' && (
                   <Field label="API 密钥" hint="会明文写入 Hub 配置和会话快照。">
                     <input

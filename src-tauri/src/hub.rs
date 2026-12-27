@@ -63,7 +63,7 @@ fn check_local(text: &str) -> Result<(), String> {
     Ok(())
 }
 
-fn check_protocol(meta: &Value) -> Result<(), String> {
+pub(crate) fn check_protocol(meta: &Value) -> Result<(), String> {
     if meta["protocol"]["name"] != "simplex-hub-panel"
         || meta["protocol"]["version"] != 1
         || !meta["capabilities"]
@@ -75,7 +75,7 @@ fn check_protocol(meta: &Value) -> Result<(), String> {
     Ok(())
 }
 
-fn main_only(window: &tauri::WebviewWindow) -> Result<(), String> {
+pub(crate) fn main_only(window: &tauri::WebviewWindow) -> Result<(), String> {
     if window.label() == "main" {
         Ok(())
     } else {
@@ -238,6 +238,8 @@ pub async fn connect(
     window: tauri::WebviewWindow,
     port: u16,
     token: String,
+    start: bool,
+    runtime: State<'_, crate::runtime::Runtime>,
     events: Channel<Value>,
     hub: State<'_, Hub>,
 ) -> Reply {
@@ -246,6 +248,7 @@ pub async fn connect(
     if port == 0 {
         return Err("端口必须大于 0".into());
     }
+    let (epoch, managed) = runtime.ensure(&window, port, start).await?;
     let host = format!("127.0.0.1:{port}");
     let base = format!("http://{host}");
     let mut ws = format!("ws://{host}/panel/ws")
@@ -269,6 +272,10 @@ pub async fn connect(
         .map_err(|_| "HTTP 初始化失败")?;
     let mut meta = request(&client, &base, Method::GET, "meta", None).await?;
     check_protocol(&meta)?;
+    if meta["transcript_epoch"] != epoch {
+        return Err("Hub 实例已变化，请重新连接".into());
+    }
+    meta["managed"] = json!(managed);
     let (mut socket, _) = timeout(Duration::from_secs(5), connect_async(ws))
         .await
         .map_err(|_| "面板连接超时")?
