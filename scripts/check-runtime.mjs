@@ -3,21 +3,27 @@ import assert from 'node:assert/strict'
 import { execFileSync, spawn } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { once } from 'node:events'
-import { readFileSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, readFileSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { dirname, join, resolve, basename } from 'node:path'
+import { delimiter, dirname, join, resolve, basename } from 'node:path'
 import { createInterface } from 'node:readline'
 import { setTimeout as sleep } from 'node:timers/promises'
 import WebSocket from 'ws'
 import { PANEL_PROTOCOL, PANEL_SOCKET_PATH } from '@hazer-bjtu/simplex-hub/ui'
 import { Conversation, memory } from '../src/conversation.ts'
-import { prepare } from './windows-runtime.mjs'
 
-const staged = process.argv[2] ? resolve(process.argv[2]) : prepare()
-const hub = join(staged, 'node_modules/@hazer-bjtu/simplex-hub/dist')
-const node = join(staged, 'node_modules/node-win-x64/bin/node.exe')
-const cli = join(hub, 'bin/simplex-hub.js')
-const router = join(staged, 'worker/bin/simplex.exe')
+// Resolve the user's npm installation and Worker without modifying either.
+const search = (process.env.PATH ?? '').split(delimiter).filter(Boolean)
+function installedFile(relative, override) {
+  const files = override ? [resolve(override)] : search.map((dir) => resolve(dir, relative))
+  const found = files.find(existsSync)
+  if (!found) throw Error('Install the Simplex Hub and Worker first. Missing ' + relative)
+  return found
+}
+const node = process.execPath
+const cli = installedFile('node_modules/@hazer-bjtu/simplex-hub/dist/bin/simplex-hub.js', process.argv[2])
+const hub = dirname(dirname(cli))
+const router = installedFile('simplex.exe', process.argv[3])
 const exec = (cmd, ...args) =>
   execFileSync(cmd, args, { windowsHide: true, encoding: 'utf8', timeout: 10000 }).trim()
 const version = exec(node, cli, '--version')
@@ -48,7 +54,7 @@ try {
       listen: { host: '127.0.0.1', port: 0 },
       panel: { token },
       toolRequests: { host: '127.0.0.1', port: 0 },
-      worker: { bin: join(staged, 'worker/bin/simplex_worker.exe') },
+      worker: { bin: join(dirname(router), 'simplex_worker.exe') },
       mock: { enabled: true, listen: '127.0.0.1:0', toolCommand: 'Write-Output YADA' },
     }),
   )

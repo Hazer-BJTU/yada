@@ -12,7 +12,7 @@ import {
   ShieldAlert,
 } from 'lucide-react'
 import { call, describe } from './api'
-import type { Catalog, RuntimeInfo } from './api'
+import type { Catalog } from './api'
 import {
   readLaunch,
   readWorker,
@@ -27,7 +27,6 @@ import type { Launcher, Worker, Provider, Source, Kind } from './config.ts'
 type EditorProps = {
   kind: Kind
   catalog: Catalog
-  runtime?: RuntimeInfo
   initial?: string
   onSaved: (kind: Kind, id: string) => void
   dirty: (value: boolean) => void
@@ -408,15 +407,7 @@ export function WorkerForm({ data, set }: { data: Worker; set: (form: Worker) =>
   )
 }
 
-export function ConfigEditor({
-  kind,
-  catalog,
-  runtime,
-  initial,
-  onSaved,
-  dirty,
-  createSession,
-}: EditorProps) {
+export function ConfigEditor({ kind, catalog, initial, onSaved, dirty, createSession }: EditorProps) {
   const list = catalog[kind]
   const [editing, setEditing] = useState<Editing>()
   const [changed, setChanged] = useState(false)
@@ -439,16 +430,7 @@ export function ConfigEditor({
       const common = { id: target, source }
       setEditing(
         kind === 'launch'
-          ? {
-              ...common,
-              kind,
-              form: {
-                ...readLaunch(source.text),
-                ...(!target && runtime
-                  ? { executable: runtime.executable, root: runtime.root, cwd: runtime.cwd }
-                  : {}),
-              },
-            }
+          ? { ...common, kind, form: readLaunch(source.text) }
           : { ...common, kind, form: readWorker(source.text) },
       )
       setId(target)

@@ -45,9 +45,31 @@ pub struct Speech {
     install: Mutex<()>,
 }
 
-fn root(window: &WebviewWindow) -> Result<PathBuf, String> {
+fn directory_override(
+    name: &str,
+    value: Option<std::ffi::OsString>,
+) -> Result<Option<PathBuf>, String> {
+    let Some(value) = value.filter(|s| !s.is_empty()) else {
+        return Ok(None);
+    };
+    let dir = PathBuf::from(value);
+    if !dir.is_absolute() {
+        return Err(format!("{name} 需要绝对路径"));
+    }
+    Ok(Some(dir))
+}
+
+fn main_only(window: &WebviewWindow) -> Result<(), String> {
     if window.label() != "main" {
         return Err("请从主窗口调用语音识别".into());
+    }
+    Ok(())
+}
+
+fn root(window: &WebviewWindow) -> Result<PathBuf, String> {
+    main_only(window)?;
+    if let Some(home) = directory_override("YADA_ASR_HOME", std::env::var_os("YADA_ASR_HOME"))? {
+        return Ok(home);
     }
     Ok(window
         .path()
@@ -68,7 +90,28 @@ pub fn asr_info(window: WebviewWindow, speech: State<'_, Speech>) -> Result<Valu
     )
 }
 
+fn cpu_executable(dir: &Path) -> Result<PathBuf, String> {
+    for file in [
+        "yada-asr.exe",
+        "sherpa-onnx-c-api.dll",
+        "onnxruntime.dll",
+        "onnxruntime_providers_shared.dll",
+    ] {
+        if !dir.join(file).is_file() {
+            return Err(format!("语音运行库目录 {} 缺少 {file}", dir.display()));
+        }
+    }
+    Ok(dir.join("yada-asr.exe"))
+}
+
 fn executable(root: &Path, cuda: bool) -> Result<PathBuf, String> {
+    // Keep a custom CPU runtime read-only and separate from the CUDA directory.
+    if !cuda
+        && let Some(dir) =
+            directory_override("YADA_ASR_CPU_DIR", std::env::var_os("YADA_ASR_CPU_DIR"))?
+    {
+        return cpu_executable(&dir);
+    }
     let cpu = std::env::current_exe()
         .map_err(|e| e.to_string())?
         .with_file_name("asr")
@@ -183,12 +226,13 @@ pub async fn asr_configure(
     mode: String,
     language: String,
 ) -> Result<(), String> {
-    let root = root(&window)?;
-    let mut lock = speech.worker.lock().await;
     if mode == "off" {
-        *lock = None;
+        main_only(&window)?;
+        *speech.worker.lock().await = None;
         return Ok(());
     }
+    let root = root(&window)?;
+    let mut lock = speech.worker.lock().await;
     if !matches!(mode.as_str(), "cpu" | "auto")
         || !matches!(language.as_str(), "auto" | "zh" | "en" | "ko" | "ja")
     {
@@ -294,6 +338,35 @@ pub async fn asr_input(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn speech_overrides_require_absolute_paths() {
+        for value in [None, Some("".into())] {
+            assert_eq!(directory_override("ASR", value).unwrap(), None);
+        }
+        assert!(directory_override("ASR", Some("..\\speech".into())).is_err());
+        let dir = std::env::temp_dir().join("语音 模型");
+        assert_eq!(
+            directory_override("ASR", Some(dir.clone().into_os_string())).unwrap(),
+            Some(dir)
+        );
+    }
+
+    #[test]
+    fn custom_cpu_runtime_requires_local_libraries() {
+        let root = tempfile::tempdir().unwrap();
+        let dir = root.path();
+        for name in [
+            "yada-asr.exe",
+            "sherpa-onnx-c-api.dll",
+            "onnxruntime.dll",
+            "onnxruntime_providers_shared.dll",
+        ] {
+            assert!(cpu_executable(dir).unwrap_err().contains(name));
+            fs::write(dir.join(name), b"test").unwrap();
+        }
+        assert_eq!(cpu_executable(dir).unwrap(), dir.join("yada-asr.exe"));
+    }
+
     #[test]
     fn require_measured_usage_and_headroom() {
         assert!(!within_budget(0));

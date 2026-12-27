@@ -5,7 +5,6 @@ mod desktop;
 mod frame;
 mod hub;
 mod portrait;
-mod runtime;
 mod speech;
 mod voice;
 
@@ -16,7 +15,6 @@ fn main() {
         .setup(desktop::tray)
         .plugin(tauri_plugin_dialog::init())
         .manage(hub::Hub::default())
-        .manage(runtime::Managed::default())
         .manage(speech::Speech::default())
         .on_window_event(companion::window_event)
         .invoke_handler(tauri::generate_handler![
@@ -24,7 +22,6 @@ fn main() {
             portrait::paint_portrait,
             portrait::hide_portrait,
             desktop::set_shortcuts,
-            runtime::runtime_info,
             voice::transcribe,
             speech::asr_info,
             speech::assets::asr_install,

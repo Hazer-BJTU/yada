@@ -188,8 +188,6 @@ async fn request(
 #[tauri::command]
 pub async fn connect(
     window: tauri::WebviewWindow,
-    runtime: State<'_, crate::runtime::Managed>,
-    bundled: Option<bool>,
     port: u16,
     token: String,
     events: Channel<Value>,
@@ -197,11 +195,6 @@ pub async fn connect(
 ) -> Reply {
     use tauri::Manager;
     main_only(&window)?;
-    let (port, token) = if bundled == Some(true) {
-        runtime.start(&window).await?
-    } else {
-        (port, token)
-    };
     if port == 0 {
         return Err("端口必须大于 0".into());
     }
@@ -260,17 +253,12 @@ pub async fn connect(
         .app_local_data_dir()
         .map_err(|e| e.to_string())?;
     std::fs::create_dir_all(&data_dir).map_err(|e| e.to_string())?;
-    let proof_file = data_dir.join(if bundled == Some(true) {
-        "local-managed.json".to_string()
-    } else {
-        format!("local-{port}.json")
-    });
+    let proof_file = data_dir.join(format!("local-{port}.json"));
     let proofs = std::fs::read(&proof_file)
         .ok()
         .and_then(|b| serde_json::from_slice(&b).ok())
         .unwrap_or_default();
     meta["listen_port"] = json!(port);
-    meta["bundled"] = json!(bundled == Some(true));
     let (tx, mut rx) = mpsc::channel::<Value>(32);
     let connection = Arc::new(Connection {
         client,

@@ -1,7 +1,7 @@
 import { copyFileSync, existsSync, mkdirSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { root, run, download, sha } from './windows-runtime.mjs'
+import { root, run, download, sha } from './windows-tools.mjs'
 
 const cache = join(root, '.runtime/asr-2.0.4')
 const lib = join(cache, 'lib')
@@ -22,16 +22,18 @@ const notices = {
   ],
 }
 
+export const speechFiles = [
+  'yada-asr.exe',
+  'sherpa-onnx-c-api.dll',
+  'onnxruntime.dll',
+  'onnxruntime_providers_shared.dll',
+  ...Object.keys(notices),
+]
+
 export function stageAsr(folder) {
   const dest = join(folder, 'asr')
   mkdirSync(dest, { recursive: true })
-  for (const name of [
-    'yada-asr.exe',
-    'sherpa-onnx-c-api.dll',
-    'onnxruntime.dll',
-    'onnxruntime_providers_shared.dll',
-    ...Object.keys(notices),
-  ]) {
+  for (const name of speechFiles) {
     const from = join(
       name.endsWith('.exe') ? join(target, 'release') : name.endsWith('.dll') ? lib : cache,
       name,
@@ -41,7 +43,7 @@ export function stageAsr(folder) {
   }
 }
 
-if (resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   if (process.platform !== 'win32' || process.arch !== 'x64') throw Error('Windows x64 only')
   mkdirSync(cache, { recursive: true })
   download(

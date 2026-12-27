@@ -38,11 +38,8 @@ export type Meta = {
   capabilities: string[]
   transcript_epoch?: string
   worker_protocol?: string
-  bundled?: boolean
   listen_port?: number
 }
-export type RuntimeInfo = { available: boolean; executable: string; root: string; cwd: string }
-export const runtimeInfo = () => invoke<RuntimeInfo>('runtime_info')
 export interface Frame {
   type: string
   session?: string | Session
@@ -87,10 +84,10 @@ export interface Frame {
 export function call<T = void>(op: string, fields: Record<string, unknown> = {}) {
   return invoke<T>('hub_call', { action: { op, ...fields } })
 }
-export function connect(port: number, token: string, receive: (frame: Frame) => void, bundled = false) {
+export function connect(port: number, token: string, receive: (frame: Frame) => void) {
   const events = new Channel<Frame>()
   events.onmessage = receive
-  return invoke<Meta>('connect', { port, token, events, bundled })
+  return invoke<Meta>('connect', { port, token, events })
 }
 export const disconnect = () => invoke('disconnect')
 export function describe(error: unknown) {

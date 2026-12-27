@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { confirm } from '@tauri-apps/plugin-dialog'
 import { useConversation } from './useConversation'
 import { useVoice } from './voice'
 import { applyTheme, loadPreferences, PreferencesDialog, registerShortcuts } from './Preferences'
@@ -22,13 +21,12 @@ import {
   RefreshCw,
   Settings2,
   Shield,
-  Play,
   Settings,
   PanelBottomClose,
   X,
 } from 'lucide-react'
-import { call, connect, describe, disconnect, feed, runtimeInfo } from './api'
-import type { Frame, Meta, Catalog, Session, RuntimeInfo } from './api'
+import { call, connect, describe, disconnect, feed } from './api'
+import type { Frame, Meta, Catalog, Session } from './api'
 import { identifier } from './config.ts'
 import type { Kind } from './config.ts'
 import { ConfigEditor, Field, discardEdits } from './ConfigEditor'
@@ -47,10 +45,8 @@ const blank: Catalog = { worker: [], launch: [] }
 function App() {
   const [meta, setMeta] = useState<Meta>()
   const [port, setPort] = useState(() => localStorage.getItem('hub.port') || '8800')
-  const [runtime, setRuntime] = useState<RuntimeInfo>()
   const [preferences, setPreferences] = useState(loadPreferences)
   const [showSettings, settings] = useState(false)
-  const managedStarted = useRef(false)
   const [token, setToken] = useState('')
   const [catalog, setCatalog] = useState<Catalog>(blank)
   const [sessions, setSessions] = useState<Session[]>([])
@@ -100,9 +96,6 @@ function App() {
     showSettings,
   )
   useEffect(() => {
-    runtimeInfo()
-      .then(setRuntime)
-      .catch((e) => setError(describe(e)))
     void registerShortcuts(preferences).catch(async (e) => {
       setError(describe(e))
       // A conflicting audio shortcut should not strand the chat after a restart.
@@ -154,20 +147,7 @@ function App() {
   }
   useEffect(() => {
     const unlisten = win.onCloseRequested(async (e) => {
-      if (dirty.current && !(await discardEdits())) {
-        e.preventDefault()
-        return
-      }
-      if (
-        managedStarted.current &&
-        !(await confirm('退出将结束内置 Hub 和它管理的进程。若要继续运行，请取消并收起到托盘。', {
-          title: '退出桌面助手',
-          okLabel: '退出',
-          cancelLabel: '取消',
-          kind: 'warning',
-        }))
-      )
-        e.preventDefault()
+      if (dirty.current && !(await discardEdits())) e.preventDefault()
     })
     return () => {
       void unlisten.then((f) => f())
@@ -196,9 +176,9 @@ function App() {
     setModal(undefined)
     setBusy(false)
   }
-  async function join(bundled = false) {
+  async function join() {
     const target = Number(port)
-    if (!bundled && (!Number.isInteger(target) || target < 1 || target > 65535)) {
+    if (!Number.isInteger(target) || target < 1 || target > 65535) {
       setError('请输入有效端口')
       return
     }
@@ -239,9 +219,8 @@ function App() {
       feed.dispatchEvent(new CustomEvent('frame', { detail: m }))
     }
     try {
-      const info = await connect(bundled ? 8800 : target, bundled ? '' : token, receive, bundled)
-      if (bundled) managedStarted.current = true
-      else localStorage.setItem('hub.port', String(target))
+      const info = await connect(target, token, receive)
+      localStorage.setItem('hub.port', String(target))
       const [configs, state] = await Promise.all([
         call<Catalog>('catalog'),
         call<{ sessions: Session[] }>('sessions'),
@@ -396,17 +375,7 @@ function App() {
             <div className="grow" />
             {preferenceButton}
           </div>
-          <p>
-            {runtime?.available
-              ? '启动随包运行时，或连接已运行的 Simplex Hub。'
-              : '请先启动 Simplex Hub，再连接已有配置与会话。'}
-          </p>
-          {runtime?.available && (
-            <button type="button" disabled={busy} className="primary" onClick={() => join(true)}>
-              <Play />
-              启动内置 Hub
-            </button>
-          )}
+          <p>请先启动本机的 Simplex Hub，再连接已有配置与会话。</p>
           <Field label="Hub 地址">
             <span className="port">
               <span>127.0.0.1</span>
@@ -436,7 +405,7 @@ function App() {
               {error}
             </div>
           )}
-          <button disabled={busy} className={runtime?.available ? undefined : 'primary'}>
+          <button disabled={busy} className="primary">
             {busy ? '连接中…' : '连接 Hub'}
             <ArrowRight />
           </button>
@@ -533,9 +502,7 @@ function App() {
           <Plug />
           <span>
             Hub {meta.version}
-            <small>
-              {meta.bundled ? '内置 · ' : ''}127.0.0.1:{meta.listen_port ?? port}
-            </small>
+            <small>127.0.0.1:{meta.listen_port ?? port}</small>
           </span>
           <button
             className="icon"
@@ -602,7 +569,6 @@ function App() {
             key={page}
             kind={page}
             catalog={catalog}
-            runtime={meta.bundled ? runtime : undefined}
             initial={selection[page] || undefined}
             dirty={(value) => {
               dirty.current = value
