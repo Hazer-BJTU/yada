@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
-import { readFileSync } from 'node:fs'
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { basename, dirname, join } from 'node:path'
 import { test } from 'node:test'
 import { PNG } from 'pngjs'
 
@@ -24,7 +26,10 @@ test('the Windows app and installer use the same transparent multi-size icon', (
     assert.equal(image.data[4 * ((size / 2) * size + size / 2) + 3], 255)
     sizes.push(size)
   }
-  assert.deepEqual(sizes.sort((a, b) => a - b), [16, 24, 32, 48, 64, 256])
+  assert.deepEqual(
+    sizes.sort((a, b) => a - b),
+    [16, 24, 32, 48, 64, 256],
+  )
 })
 
 for (const whale of [true, false]) {
@@ -41,3 +46,46 @@ for (const whale of [true, false]) {
     assert.equal(plan.base.endsWith('-no-whale'), !whale)
   })
 }
+test('version sync updates only the app, ASR and their root lockfile entries', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'yada-version-'))
+  const files = [
+    'package.json',
+    'package-lock.json',
+    'src-tauri/tauri.conf.json',
+    'src-tauri/Cargo.toml',
+    'src-tauri/Cargo.lock',
+    'asr/Cargo.toml',
+    'asr/Cargo.lock',
+  ]
+  const run = (...args: string[]) =>
+    execFileSync(process.execPath, ['scripts/version.mjs', ...args], {
+      cwd: dir,
+      encoding: 'utf8',
+      windowsHide: true,
+      stdio: 'pipe',
+    }).trim()
+  try {
+    for (const file of [...files, 'scripts/version.mjs', 'scripts/windows-tools.mjs']) {
+      mkdirSync(dirname(join(dir, file)), { recursive: true })
+      copyFileSync(file, join(dir, file))
+    }
+    const original = run('--check').slice(1)
+    const next = original === '1.2.3' ? '1.2.4' : '1.2.3'
+    assert.throws(() => run('--write', '01.2.3'))
+    run('--write', next)
+    assert.equal(run('--check'), 'v' + next)
+    for (const file of files) {
+      const before = readFileSync(file, 'utf8')
+      const after = readFileSync(join(dir, file), 'utf8')
+      const expected = file === 'package-lock.json' ? 2 : 1
+      assert.equal(before.split(original).length - after.split(original).length, expected, file)
+    }
+    copyFileSync('asr/Cargo.lock', join(dir, 'asr/Cargo.lock'))
+    assert.throws(() => run('--check'), /asr\/Cargo.lock/)
+    run('--write', original)
+    for (const file of files) assert.deepEqual(readFileSync(join(dir, file)), readFileSync(file), file)
+  } finally {
+    if (dirname(dir) === tmpdir() && basename(dir).startsWith('yada-version-'))
+      rmSync(dir, { recursive: true, force: true })
+  }
+})

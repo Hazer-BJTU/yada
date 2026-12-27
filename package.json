@@ -17,6 +17,8 @@
     "asr:prepare": "node scripts/windows-asr.mjs",
     "test": "node --experimental-transform-types --test tests/*.test.ts",
     "test:runtime": "node --experimental-transform-types scripts/check-runtime.mjs",
+    "version:check": "node scripts/version.mjs --check",
+    "version:sync": "node scripts/version.mjs --write",
     "package:windows": "node scripts/package-windows.mjs",
     "package:windows:no-whale": "node scripts/package-windows.mjs --no-whale",
     "tauri": "tauri"

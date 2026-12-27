@@ -1,0 +1,119 @@
+name: Windows release
+
+on:
+  workflow_dispatch:
+    inputs:
+      verify_only:
+        description: 仅验证构建和打包，不创建发布草稿
+        type: boolean
+        default: false
+
+concurrency:
+  group: windows-release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    if: github.ref == 'refs/heads/main'
+    runs-on: windows-2025
+    timeout-minutes: 60
+    permissions:
+      contents: write
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Check versions and release availability
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          $tag = node scripts/version.mjs --check
+          if (git ls-remote --tags origin "refs/tags/$tag") { throw "Tag $tag exists" }
+          $tags = gh api --paginate "repos/$env:GITHUB_REPOSITORY/releases?per_page=100" --jq '.[].tag_name'
+          if ($tags -contains $tag) { throw "Release or draft $tag exists" }
+          "TAG=$tag" >> $env:GITHUB_ENV
+          Write-Host "Checking $tag at $env:GITHUB_SHA"
+
+      - name: Install frontend dependencies
+        run: npm ci
+
+      - name: Check types and run frontend tests
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          node node_modules/typescript/bin/tsc --noEmit
+          npm test
+
+      - name: Test against the matching Simplex Worker
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          $version = (Get-Content package.json -Raw | ConvertFrom-Json).devDependencies.'@hazer-bjtu/simplex-hub'
+          $base = "simplex-worker-v$version-windows-x86_64-msvc"
+          $url = "https://github.com/Hazer-BJTU/simplex-cpp/releases/download/v$version"
+          $archive = "$env:RUNNER_TEMP/$base.tar.gz"
+          Invoke-WebRequest "$url/$base.tar.gz" -OutFile $archive
+          $checks = Invoke-RestMethod "$url/SHA256SUMS"
+          $hash = (Get-FileHash $archive -Algorithm SHA256).Hash
+          if (($checks -split '\r?\n') -notcontains "$hash  $base.tar.gz") { throw 'Worker checksum mismatch' }
+          tar.exe -xzf $archive -C $env:RUNNER_TEMP
+          npm run test:runtime -- node_modules/@hazer-bjtu/simplex-hub/dist/bin/simplex-hub.js "$env:RUNNER_TEMP/$base/bin/simplex.exe"
+
+      - name: Cache Rust dependencies
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: |
+            src-tauri
+            asr
+          cache-bin: false
+
+      - name: Check Rust and run tests
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          foreach ($project in 'src-tauri','asr') {
+            $manifest = "$project/Cargo.toml"
+            cargo fmt --manifest-path $manifest --check
+            cargo clippy --locked --all-targets --manifest-path $manifest -- -D warnings
+            cargo test --locked --manifest-path $manifest
+          }
+
+      - name: Build and check Windows x64 installers and portable packages
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          npm run package:windows:no-whale -- --verify
+          npm run package:windows -- --verify
+          git diff --exit-code
+
+      - name: Generate SHA256SUMS.txt
+        working-directory: build/windows
+        run: |
+          $base = "YADA-$($env:TAG.Substring(1))-windows-x64"
+          $sums = foreach ($suffix in '-no-whale','') {
+            $report = Get-Content "$base$suffix.json" -Raw | ConvertFrom-Json
+            foreach ($name in "$base$suffix-setup.exe","$base$suffix.zip") {
+              $sha = (Get-FileHash -LiteralPath $name -Algorithm SHA256).Hash.ToLowerInvariant()
+              if ($sha -ne $report.files.Where({ $_.file -eq $name }).sha256) { throw "Invalid package $name" }
+              "$sha  $name"
+            }
+          }
+          $sums | Set-Content SHA256SUMS.txt -Encoding utf8NoBOM
+          $sums | ForEach-Object { "    $_" >> $env:GITHUB_STEP_SUMMARY }
+
+      - name: Create unpublished draft for the tested commit
+        if: ${{ !inputs.verify_only }}
+        working-directory: build/windows
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          $files = Get-Content SHA256SUMS.txt | ForEach-Object { ($_ -split '  ')[1] }
+          gh release create $env:TAG --repo $env:GITHUB_REPOSITORY --target $env:GITHUB_SHA `
+            --title "YADA $env:TAG" --draft --generate-notes @files SHA256SUMS.txt

@@ -1,3 +1,4 @@
+import assert from 'node:assert/strict'
 import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
 import { join, relative } from 'node:path'
 import { root, run, sha } from './windows-tools.mjs'
@@ -48,15 +49,18 @@ run(process.execPath, [
   ...(whale ? [] : ['--config', 'src-tauri/no-whale.json']),
 ])
 const exe = join(dist, bin + '.exe')
-const embedded = verifyIcon(exe).toString('latin1')
 const web = join(root, whale ? 'dist' : 'dist-no-whale', 'assets')
 const assets = readdirSync(web)
-if (
-  !embedded.includes('speech-worklet.js') ||
-  !assets.every((name) => embedded.includes('assets/' + name)) ||
-  assets.filter((name) => name.endsWith('.png')).length !== (whale ? 8 : 4)
-)
-  throw Error('Desktop and UI builds do not match')
+function verifyDesktop(path) {
+  const embedded = verifyIcon(path).toString('latin1')
+  if (
+    !embedded.includes('speech-worklet.js') ||
+    !assets.every((name) => embedded.includes('assets/' + name)) ||
+    assets.filter((name) => name.endsWith('.png')).length !== (whale ? 8 : 4)
+  )
+    throw Error('Desktop and UI builds do not match: ' + path)
+}
+verifyDesktop(exe)
 const resources = join(stage, 'resources')
 mkdirSync(resources)
 stageAsr(resources)
@@ -73,15 +77,28 @@ run('tar.exe', ['-a', '-cf', portable, '-C', stage, bin + '.exe', '-C', resource
 const outputs = [portable]
 if (!option('--portable-only')) {
   run(process.execPath, [cli, 'bundle', '--ci', '--bundles', 'nsis', '--config', config])
-  const folder = join(dist, 'bundle/nsis')
-  const file = readdirSync(folder).find(
-    (path) => path.endsWith('_x64-setup.exe') && path.includes(cfg.version),
-  )
-  if (!file) throw Error('NSIS installer missing')
-  verifyIcon(join(folder, file))
+  const file = join(dist, 'bundle/nsis', cfg.productName + '_' + cfg.version + '_x64-setup.exe')
+  verifyIcon(file)
   const setup = join(out, base + '-setup.exe')
-  copyFileSync(join(folder, file), setup)
+  copyFileSync(file, setup)
   outputs.push(setup)
+}
+if (option('--verify')) {
+  for (const file of outputs) {
+    const zip = file === portable
+    const dest = join(stage, zip ? 'portable' : 'installer')
+    // Omit only the NSIS runtime itself. All application files must match the plan.
+    const exclude = zip ? [] : ['-x!$PLUGINSDIR', '-x!uninstall.exe']
+    run('7z.exe', ['x', file, '-o' + dest, '-y', ...exclude])
+    const files = readdirSync(dest, { recursive: true, withFileTypes: true })
+      .filter((item) => item.isFile())
+      .map((item) => relative(dest, join(item.parentPath, item.name)).replaceAll('\\', '/'))
+    assert.deepEqual(files.sort(), [bin + '.exe', ...entries].sort())
+    for (const name of entries) assert.equal(sha(join(dest, name)), sha(join(resources, name)), name)
+    // Tauri patches the NSIS bundle marker in the installed executable.
+    if (zip) assert.equal(sha(join(dest, bin + '.exe')), sha(join(stage, bin + '.exe')))
+    else verifyDesktop(join(dest, bin + '.exe'))
+  }
 }
 const report = {
   app: cfg.version,
