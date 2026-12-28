@@ -6,10 +6,7 @@ use serde_json::{Value, json};
 use std::{
     path::PathBuf,
     process::Stdio,
-    sync::{
-        Arc, Mutex as SyncMutex,
-        atomic::{AtomicU64, Ordering},
-    },
+    sync::{Arc, Mutex as SyncMutex},
     time::Duration,
 };
 use tauri::{State, WebviewWindow, ipc::Channel};
@@ -20,12 +17,6 @@ use tokio::{
     time::timeout,
 };
 
-const BUDGET: u64 = 500_000_000;
-// Leave headroom for driver allocations that DXGI can omit.
-fn within_budget(bytes: u64) -> bool {
-    (1..=BUDGET - 8_000_000).contains(&bytes)
-}
-
 struct Job {
     id: String,
     events: Channel<Value>,
@@ -34,7 +25,6 @@ type Sink = Arc<SyncMutex<Option<Job>>>;
 struct Worker {
     child: Child,
     sink: Sink,
-    bytes: Arc<AtomicU64>,
     device: String,
     request: Request,
     versions: Value,
@@ -63,7 +53,6 @@ impl Worker {
     fn status(&self) -> Value {
         json!({
             "device": self.device,
-            "bytes": self.bytes.load(Ordering::Relaxed),
             "note": self.note,
             "sherpa": self.versions["sherpa"],
             "onnx": self.versions["onnx"]
@@ -166,19 +155,12 @@ async fn launch(
             .unwrap_or("识别器启动失败")
             .to_owned());
     }
-    let bytes = ready["bytes"].as_u64().unwrap_or_default();
-    if cuda && !within_budget(bytes) {
-        return Err(if bytes == 0 {
-            "未能确认 GPU 推理".into()
-        } else {
-            format!("显存预算不足（{} MB）", bytes / 1_000_000)
-        });
+    if ready["device"] != device {
+        return Err("语音服务返回的推理设备与请求不一致".into());
     }
-    let usage = Arc::new(AtomicU64::new(bytes));
     let worker = Worker {
         child,
         sink: Default::default(),
-        bytes: usage.clone(),
         device: device.into(),
         request: request.clone(),
         versions: ready,
@@ -187,21 +169,9 @@ async fn launch(
     let sink = worker.sink.clone();
     tauri::async_runtime::spawn(async move {
         while let Ok(Some(line)) = lines.next_line().await {
-            let Ok(mut event) = serde_json::from_str::<Value>(&line) else {
+            let Ok(event) = serde_json::from_str::<Value>(&line) else {
                 break;
             };
-            if event["kind"] == "usage" {
-                usage.store(
-                    event["bytes"].as_u64().unwrap_or_default(),
-                    Ordering::Relaxed,
-                );
-                continue;
-            }
-            let fallback =
-                cuda && event["kind"] == "done" && !within_budget(usage.load(Ordering::Relaxed));
-            if fallback {
-                event["reconfigure"] = json!(true);
-            }
             deliver(&sink, event);
         }
         deliver(
@@ -212,7 +182,7 @@ async fn launch(
     Ok(worker)
 }
 
-async fn start(paths: &Paths, request: &Request, over: bool) -> Result<Worker, String> {
+async fn start(paths: &Paths, request: &Request) -> Result<Worker, String> {
     let opts = &request.options;
     let models = assets::selected(paths, opts)?;
     if !paths.helper().is_file() {
@@ -220,17 +190,24 @@ async fn start(paths: &Paths, request: &Request, over: bool) -> Result<Worker, S
     }
     let gpu = paths.libraries(opts, true);
     let mut note = String::new();
-    if request.mode == "auto" {
-        if over {
-            note = "显存超出预算，已回退到 CPU".into();
-        } else if let Ok(lib) = &gpu {
-            match launch(paths, request, &models, lib.clone(), true, String::new()).await {
-                Ok(w) => return Ok(w),
-                Err(err) => note = format!("{err}，已回退到 CPU"),
+    match request.mode.as_str() {
+        "cuda" => return launch(paths, request, &models, gpu?, true, note).await,
+        "auto" => match &gpu {
+            Ok(lib) => {
+                match launch(paths, request, &models, lib.clone(), true, String::new()).await {
+                    Ok(worker) => return Ok(worker),
+                    Err(err) => note = format!("{err}，已改用 CPU"),
+                }
             }
-        } else if !opts.cuda_dir.is_empty() || std::env::var_os("YADA_ASR_CUDA_DIR").is_some() {
-            note = format!("{}，已回退到 CPU", gpu.as_ref().unwrap_err());
-        }
+            Err(err)
+                if !opts.cuda_dir.is_empty() || std::env::var_os("YADA_ASR_CUDA_DIR").is_some() =>
+            {
+                note = format!("{err}，已改用 CPU");
+            }
+            Err(_) => {}
+        },
+        "cpu" => {}
+        _ => return Err("无效的语音推理设备".into()),
     }
     // The CUDA build also supports the CPU execution provider.
     let lib = paths.libraries(opts, false).or_else(|e| {
@@ -257,7 +234,7 @@ pub async fn asr_configure(
         *speech.worker.lock().await = None;
         return Ok(Value::Null);
     }
-    if !matches!(mode.as_str(), "cpu" | "auto")
+    if !matches!(mode.as_str(), "cpu" | "auto" | "cuda")
         || !matches!(language.as_str(), "auto" | "zh" | "en" | "ko" | "ja")
     {
         return Err("无效的语音设置".into());
@@ -274,28 +251,18 @@ pub async fn asr_configure(
         if w.sink.lock().unwrap().is_some() {
             return Err("请先结束当前听写".into());
         }
-        if !probe
-            && w.request == request
-            && matches!(w.child.try_wait(), Ok(None))
-            && (w.device != "cuda" || within_budget(w.bytes.load(Ordering::Relaxed)))
-        {
+        if !probe && w.request == request && matches!(w.child.try_wait(), Ok(None)) {
             return Ok(w.status());
         }
     }
-    let over = !probe
-        && lock.as_ref().is_some_and(|w| {
-            w.request == request
-                && w.device == "cuda"
-                && !within_budget(w.bytes.load(Ordering::Relaxed))
-        });
     // Keep at most one CUDA context. A trial using unsaved settings must
     // restore the previously active configuration, including after failure.
     let previous = lock.take().map(|w| w.request);
-    let result = start(&paths, &request, over).await;
-    if probe && previous.as_ref() != Some(&request) {
+    let result = start(&paths, &request).await;
+    if probe && (previous.as_ref() != Some(&request) || result.is_err()) {
         let report = result.map(|worker| worker.status());
         if let Some(old) = previous {
-            *lock = Some(start(&Paths::new(&window, &old.options)?, &old, false).await?);
+            *lock = Some(start(&Paths::new(&window, &old.options)?, &old).await?);
         }
         return report;
     }
@@ -365,16 +332,4 @@ pub async fn asr_input(
         }
     }
     write(worker, json!({"op":op,"id":id,"data":data})).await
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    #[test]
-    fn require_measured_usage_and_headroom() {
-        assert!(!within_budget(0));
-        assert!(within_budget(405_000_000));
-        assert!(!within_budget(499_900_000));
-        assert!(!within_budget(600_000_000));
-    }
 }

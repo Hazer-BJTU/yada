@@ -191,6 +191,7 @@ export function useDesktopAssistant(
   const items = useMemo(() => requests(chat, sessions), [chat, version, sessions])
   const [listening, setListening] = useState(false)
   const [expanded, expand] = useState(false)
+  const hiddenFor = useRef<Conversation | null>(null)
   const [focus, setFocus] = useState(0)
   const editor = useMemo(() => ({ owner: crypto.randomUUID(), serial: 0, details: false }), [chat?.mem])
 
@@ -209,6 +210,19 @@ export function useDesktopAssistant(
           ['computer_observe', 'computer_act'].includes(t.name),
       )
     )
+  // Only react to the edge of a live run. Reopening to steer, a settings
+  // change or an incoming tool event must not hide the same window again.
+  const liveRun = chat?.liveRun
+  const followRun = useEffectEvent(() => {
+    const restore = chat && hiddenFor.current === chat && !liveRun
+    hiddenFor.current = null
+    if (restore) expand(true)
+    if (chat && liveRun && expanded && prefs.hideChatOnRun && voice.stage === 'idle') {
+      hiddenFor.current = chat
+      expand(false)
+    }
+  })
+  useLayoutEffect(() => followRun(), [chat, liveRun])
   const completedRun = chat?.completedRun
   useLayoutEffect(() => {
     if (!completedRun) return
@@ -272,6 +286,7 @@ export function useDesktopAssistant(
   )
 
   function showChat() {
+    hiddenFor.current = null
     if (chat?.pageIndex || chat?.loadingPage) chat.latest()
     expand(true)
     setFocus((f) => f + 1)

@@ -13,7 +13,6 @@ use std::{
     sync::mpsc::{SyncSender, sync_channel},
     thread,
 };
-use windows::{Win32::Graphics::Dxgi::*, core::Interface};
 
 const RATE: i32 = 16_000;
 
@@ -30,28 +29,6 @@ fn emit(event: Value) {
     let mut out = io::stdout().lock();
     if writeln!(out, "{event}").and_then(|_| out.flush()).is_err() {
         std::process::exit(0);
-    }
-}
-
-// DXGI accounts for the whole worker, including the driver and allocator.
-fn dedicated_bytes() -> Option<u64> {
-    unsafe {
-        let factory: IDXGIFactory1 = CreateDXGIFactory1().ok()?;
-        let mut total = 0;
-        let mut index = 0;
-        while let Ok(adapter) = factory.EnumAdapters1(index) {
-            index += 1;
-            if adapter.GetDesc1().ok()?.VendorId != 0x10de {
-                continue;
-            }
-            let adapter: IDXGIAdapter3 = adapter.cast().ok()?;
-            let mut info = Default::default();
-            adapter
-                .QueryVideoMemoryInfo(0, DXGI_MEMORY_SEGMENT_GROUP_LOCAL, &mut info)
-                .ok()?;
-            total += info.CurrentUsage;
-        }
-        Some(total)
     }
 }
 
@@ -86,7 +63,7 @@ fn online_model(device: &str, dir: &Path) -> OnlineRecognizer {
     model
 }
 
-fn detector(vad: &Path) -> VoiceActivityDetector {
+fn detector(device: &str, vad: &Path) -> VoiceActivityDetector {
     let config = VadModelConfig {
         silero_vad: SileroVadModelConfig {
             model: Some(vad.to_string_lossy().into_owned()),
@@ -98,10 +75,13 @@ fn detector(vad: &Path) -> VoiceActivityDetector {
         },
         sample_rate: RATE,
         num_threads: 1,
-        provider: Some("cpu".into()),
+        provider: Some(device.into()),
         ..Default::default()
     };
-    VoiceActivityDetector::create(&config, 30.0).expect("Silero VAD")
+    let detector = VoiceActivityDetector::create(&config, 30.0).expect("Silero VAD");
+    detector.accept_waveform(&[0.0; 1024]);
+    detector.reset();
+    detector
 }
 
 enum Work {
@@ -113,17 +93,30 @@ enum Work {
     Finish(String),
 }
 
-fn refiner(language: String, dir: &Path) -> SyncSender<Work> {
+fn refiner(device: &str, language: String, dir: &Path) -> SyncSender<Work> {
     let mut config = OfflineRecognizerConfig::default();
     let model = &mut config.model_config;
-    model.sense_voice.model = Some(dir.join("model.int8.onnx").to_string_lossy().into_owned());
+    let path = dir.join("model.onnx");
+    let path = if path.is_file() {
+        path
+    } else {
+        dir.join("model.int8.onnx")
+    };
+    model.sense_voice.model = Some(path.to_string_lossy().into_owned());
     model.sense_voice.language = Some(language);
     model.sense_voice.use_itn = true;
     model.tokens = Some(dir.join("tokens.txt").to_string_lossy().into_owned());
-    model.provider = Some("cpu".into());
+    model.provider = Some(device.into());
     model.num_threads = 4;
     config.decoding_method = Some("greedy_search".into());
     let recognizer = OfflineRecognizer::create(&config).expect("SenseVoice");
+    // Exercise the correction model before reporting readiness so even
+    // provider failures on the first decode happen during startup.
+    {
+        let stream = recognizer.create_stream();
+        stream.accept_waveform(RATE, &[0.0; 16000]);
+        recognizer.decode(&stream);
+    }
     // The same FIFO carries the finish fence. The main thread can already
     // decode the next sentence while SenseVoice refines the previous one.
     let (tx, rx) = sync_channel(2);
@@ -210,6 +203,10 @@ impl Recording {
 fn main() {
     let mut args = std::env::args_os().skip(1);
     let device = args.next().unwrap().into_string().unwrap();
+    if !matches!(device.as_str(), "cuda" | "cpu") {
+        emit(json!({"kind":"error", "text":"无效的语音推理设备"}));
+        return;
+    }
     let language = args.next().unwrap().into_string().unwrap();
     let lib = PathBuf::from(args.next().unwrap());
     let stream = PathBuf::from(args.next().unwrap());
@@ -226,18 +223,10 @@ fn main() {
         );
         return;
     }
-    let vad = detector(&vad_file);
-    let queue = refiner(language, &sense);
-
-    let gpu = || {
-        if device == "cuda" {
-            dedicated_bytes()
-        } else {
-            Some(0)
-        }
-    };
+    let vad = detector(&device, &vad_file);
+    let queue = refiner(&device, language, &sense);
     emit(
-        json!({"kind":"ready", "device":device, "bytes":gpu(),"sherpa":sherpa_onnx::version(),"onnx":sherpa_onnx::onnxruntime_version()}),
+        json!({"kind":"ready", "device":device, "sherpa":sherpa_onnx::version(),"onnx":sherpa_onnx::onnxruntime_version()}),
     );
     let mut active: Option<Recording> = None;
     for line in io::stdin().lock().lines().map_while(Result::ok) {
@@ -267,7 +256,6 @@ fn main() {
             Command::Finish { id } => {
                 if let Some(mut job) = active.take_if(|j| j.id == id) {
                     job.accept(&[0.0; 12000], &online, &vad, &queue, true);
-                    emit(json!({"kind":"usage","id":id,"bytes":gpu()}));
                     queue.send(Work::Finish(id)).expect("refiner");
                 }
             }

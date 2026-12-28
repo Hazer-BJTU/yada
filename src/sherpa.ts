@@ -13,7 +13,6 @@ export type ModelInfo = {
 }
 export type EngineStatus = {
   device: 'cpu' | 'cuda'
-  bytes: number
   note: string
   sherpa: string
   onnx: string
@@ -35,15 +34,21 @@ export type EngineInfo = {
   running?: EngineStatus
 }
 export const engineInfo = (options: AsrOptions) => invoke<EngineInfo>('asr_info', { options })
+export function speechIssue(voice: Speech, info: EngineInfo) {
+  if (!info.helper) return '缺少 asr/yada-asr.exe'
+  if (voice.device === 'cuda') {
+    if (!info.cuda) return info.cudaError || '请指定 Sherpa-ONNX CUDA 运行库目录'
+    if (info.envError) return info.envError
+  }
+  if (voice.device === 'cpu' && voice.asr.cpuDir && !info.cpu)
+    return info.cpuError || '请检查 CPU 运行库目录'
+  if (!info.cpu && !info.cuda) return '请指定 Sherpa-ONNX 运行库目录'
+  if (!info.ready) return '请下载或导入所选模型'
+}
 export async function validateSpeech(voice: Speech) {
   if (!voice.enabled) return
-  const info = await engineInfo(voice.asr)
-  if (!info.helper) throw Error('缺少 asr/yada-asr.exe')
-  if (!info.cpu && !info.cuda) throw Error('请先指定 Sherpa-ONNX 运行库目录')
-  if (voice.device === 'cpu' && voice.asr.cpuDir && !info.cpu) throw Error(info.cpuError)
-  if (voice.device === 'auto' && voice.asr.cudaDir && !info.cuda) throw Error(info.cudaError)
-  if (voice.device === 'auto' && voice.asr.cudaEnv && info.envError) throw Error(info.envError)
-  if (!info.ready) throw Error('请先下载或导入选中的三个模型')
+  const issue = speechIssue(voice, await engineInfo(voice.asr))
+  if (issue) throw Error(issue)
 }
 export function configureSpeech(options: Speech, probe = false) {
   return invoke<EngineStatus | null>('asr_configure', {
@@ -66,7 +71,7 @@ export function installSpeech(
 }
 export const cancelInstall = () => invoke<void>('asr_cancel_install')
 
-type Recognition = Segment | { kind: 'done'; reconfigure?: boolean } | { kind: 'error'; text: string }
+type Recognition = Segment | { kind: 'done' } | { kind: 'error'; text: string }
 export type Capture = { finish: () => void; cancel: () => void }
 
 export function streamSpeech(
@@ -120,7 +125,6 @@ export function streamSpeech(
       active = false
       clearTimeout(timer)
       closeMic()
-      if (event.reconfigure) void configureSpeech(options).catch(() => {})
       const text = transcript.result()
       if (!text) fail('未识别到语音')
       else complete(text)

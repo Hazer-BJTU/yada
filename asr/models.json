@@ -61,6 +61,20 @@
     ]
   },
   {
+    "id": "sensevoice-fp32-2025-09-09",
+    "kind": "sense",
+    "title": "SenseVoice FP32 · 2025-09-09",
+    "legacy": false,
+    "url": "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-2025-09-09.tar.bz2",
+    "size": 886547748,
+    "sha": "bce28acdb0fb3a5b1e0b93f8b202e904ea1d2eca4f3a4c0cd5006626f10d540e",
+    "prefix": "sherpa-onnx-sense-voice-zh-en-ja-ko-yue-2025-09-09",
+    "files": [
+      "model.onnx",
+      "tokens.txt"
+    ]
+  },
+  {
     "id": "silero-vad",
     "kind": "vad",
     "title": "Silero VAD · 标准版",

@@ -65,6 +65,7 @@ export class Conversation {
   private archive?: { lines: Line[]; older: boolean }
   private pages: Boundary[] = []
   private live = 0
+  liveRun = ''
   completedRun = ''
   get pageIndex() {
     return this.pages.length
@@ -546,9 +547,12 @@ export class Conversation {
     if (env.event === 'input_admitted' || env.event === 'run_started') {
       if (this.run !== env.run_id) {
         this.run = env.run_id
+        this.liveRun = ''
         this.manualCompact = data.operation === 'compact'
         this.cancelling = false
       }
+      if (env.event === 'run_started' && !replay && !this.manualCompact && data.operation !== 'compact')
+        this.liveRun = env.run_id
       if (!replay && !this.loadingPage) this.history = undefined
       if (root && root.status !== 'committed') {
         root.status = 'committed'
@@ -606,6 +610,7 @@ export class Conversation {
           data.status === 'completed' &&
           !!env.run_id &&
           this.run === env.run_id
+        this.liveRun = ''
         this.run = ''
         this.manualCompact = false
         this.cancelling = false

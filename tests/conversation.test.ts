@@ -324,6 +324,37 @@ test('browsing history replaces a bounded page while retaining live replies and 
   assert.equal(view.mem.draft, '草稿')
 })
 
+test('auto-hide follows the live start and finish, never admission, history or a manual compact', () => {
+  const { view, push, subscribed } = desk()
+  const entry = { session_id: 'desk', worker_id: 'w1', run_id: 'previous', request_id: 'r' }
+  view.receive({ ...subscribed, transcript: [{ ...entry, event: 'run_started', data: {} }] })
+  assert.equal(view.liveRun, '')
+  view.receive({
+    ...subscribed,
+    transcript: [{ ...entry, event: 'run_finished', data: { status: 'completed' } }],
+  })
+  push('input_admitted', { operation: 'compact' }, 'compact')
+  push('run_started', {}, 'compact')
+  assert.equal(view.liveRun, '')
+  push('run_finished', { status: 'completed' }, 'compact')
+  push('input_admitted')
+  assert.equal(view.liveRun, '')
+  push('run_started')
+  assert.equal(view.liveRun, 'task')
+  push('steer', { status: 'pending', request_ids: ['extra'] })
+  push('tool_calls', [])
+  push('run_finished', { status: 'completed' }, 'stale')
+  assert.equal(view.liveRun, 'task')
+  push('run_finished', { status: 'failed' })
+  assert.equal(view.liveRun, '')
+  assert.equal(view.completedRun, '')
+  push('run_started', {}, 'another')
+  assert.equal(view.liveRun, 'another')
+  push('run_finished', { status: 'completed' }, 'another')
+  assert.equal(view.liveRun, '')
+  assert.equal(view.completedRun, 'another')
+})
+
 test('only a live successful task requests the latest page, invalidating any older page in flight', () => {
   const { view, push, sent } = desk(['session-history'], ['session-history'])
   view.setDraft('保留此草稿')

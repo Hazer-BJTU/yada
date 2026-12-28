@@ -9,7 +9,7 @@
 YADA is a Windows desktop assistant for a local [Simplex](https://github.com/Hazer-BJTU/simplex-cpp) Hub. The floating chat and desktop companion move independently. The companion supports custom artwork and changes poses while thinking, running tools or waiting for approval.
 
 - Manage local sessions, models and tools. Review history, add instructions to a running task and approve tool calls.
-- Read Markdown replies, copy code and browse chat history by page. Customize the floating chat’s theme, opacity and text size. Approvals and questions share a separate window that docks alongside the chat.
+- Read Markdown replies, copy code and browse history by page. Customize the floating chat’s theme, opacity and text size, or let it hide when a task starts and reopen when it ends. Approvals and questions share a separate window.
 - Speech bubbles show brief model-provided reasoning previews and tool activity. A status-only mode is available for screen sharing, since filtering can miss sensitive text.
 - Choose from the models and reasoning levels your provider offers, and set tool approvals per session (ask, deny or approve). Changes apply to the next task. Follow-up messages keep the running task’s settings.
 - Use subprocesses, subagents and [desktop control](https://github.com/Hazer-BJTU/simplex-cpp/blob/v1.5.3/docs/deployment/computer-use.md) through Simplex, with separate permissions for screenshots, mouse and keyboard.
@@ -34,7 +34,7 @@ The optional `credits` object has four plain-text fields named `author`, `source
 
 ## Local dictation with Sherpa-ONNX (optional)
 
-Only voice input requires the separate Sherpa-ONNX runtime and speech models.
+Dictation requires the separate Sherpa-ONNX runtime and speech models. Streaming recognition, voice detection and correction stay loaded on one backend while dictation is enabled. Auto prefers CUDA and falls back to CPU for all three models if startup fails. Selecting CUDA or CPU fixes the backend. SenseVoice FP32 is recommended for CUDA.
 
 **If unsure, choose CPU** and download `win-x64-shared-MD-Release-no-tts-lib`. For NVIDIA acceleration, match the GPU build to the CUDA runtime installed in your inference environment. Both GPU builds require cuDNN 9. Choose **CUDA 13** for the default uv commands below.
 
@@ -79,7 +79,7 @@ uv pip install --python "$venv\Scripts\python.exe" --only-binary :all: `
   "cuda-toolkit[cudart,cublas,cufft]==13.0.*" "nvidia-cudnn-cu13>=9.17,<10"
 ```
 
-YADA loads the DLLs directly without activating the environment or editing the system `PATH`. For a custom environment, point `YADA_CUDA_ENV` to the directory containing `pyvenv.cfg`. For CUDA 12.8, use a separate `cuda12` directory and replace the two requirements with `cuda-toolkit[cudart,cublas,cufft]==12.8.*` and `nvidia-cudnn-cu12>=9.17,<10`. The runtime check reports versions and the active inference device. The GPU memory budget is 500 MB.
+YADA loads the DLLs directly without activating the environment or editing the system `PATH`. For a custom environment, point `YADA_CUDA_ENV` to the directory containing `pyvenv.cfg`. For CUDA 12.8, use a separate `cuda12` directory and replace the two requirements with `cuda-toolkit[cudart,cublas,cufft]==12.8.*` and `nvidia-cudnn-cu12>=9.17,<10`. The runtime check reports versions and the active inference device.
 
 ### Models
 

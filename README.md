@@ -9,7 +9,7 @@
 YADA 是连接本机 [Simplex](https://github.com/Hazer-BJTU/simplex-cpp) 的 Windows 桌面助手。悬浮对话和桌宠可以独立移动。桌宠支持自定义立绘，在思考、执行工具或等待确认时变换姿态。
 
 - 管理本地会话、模型和工具配置，查看历史、追加任务要求并审批工具调用。
-- 悬浮对话支持 Markdown、代码复制和历史分页，可独立调整主题、透明度和字号。审批与提问集中在可贴靠的独立窗口中。
+- 悬浮对话支持 Markdown、代码复制和历史分页，可独立调整主题、透明度和字号。可选任务开始时自动收起，结束后展开。审批与提问使用独立窗口。
 - 桌宠气泡可短暂显示模型提供的思考预览和工具动作，也可仅显示任务状态。片段过滤可能遗漏敏感信息。
 - 按会话选择模型服务提供的模型和思考强度，设置工具审批规则（每次询问、自动拒绝或自动批准）。更改从下一轮任务生效，运行中追加消息沿用本轮设置。
 - 通过 Simplex 使用子进程、子代理和[桌面控制](https://github.com/Hazer-BJTU/simplex-cpp/blob/v1.5.3/docs/deployment/computer-use.md)，分别授权截图、鼠标和键盘。
@@ -34,7 +34,7 @@ ZIP 包含 [`character.json`](artwork/default/character.json) 和清单引用的
 
 ## Sherpa-ONNX 本地听写（可选）
 
-使用语音输入时，需另行安装 Sherpa-ONNX 运行库并下载模型。
+听写需要另行安装 Sherpa-ONNX 运行库和模型。流式识别、语音分段和校正共用一个推理设备，启用后常驻。自动模式优先使用 CUDA，启动失败时整体切换到 CPU。指定 CUDA 或 CPU 时固定使用所选后端。使用 CUDA 时推荐 SenseVoice FP32。
 
 **不确定时选 CPU**，下载 `win-x64-shared-MD-Release-no-tts-lib` 即可。需要 NVIDIA 加速时，按推理环境中实际安装的 CUDA 运行库选择对应的 GPU 包，两种 GPU 包都需要 cuDNN 9。使用下方默认的 uv 命令时选 **CUDA 13**。
 
@@ -79,7 +79,7 @@ uv pip install --python "$venv\Scripts\python.exe" --only-binary :all: `
   "cuda-toolkit[cudart,cublas,cufft]==13.0.*" "nvidia-cudnn-cu13>=9.17,<10"
 ```
 
-YADA 直接加载环境中的 DLL，无需激活环境或修改系统 `PATH`。自定义环境可用 `YADA_CUDA_ENV` 指向含 `pyvenv.cfg` 的目录。使用 CUDA 12.8 时，将上例的目录名换为 `cuda12`，依赖换为 `cuda-toolkit[cudart,cublas,cufft]==12.8.*` 和 `nvidia-cudnn-cu12>=9.17,<10`。环境检测可显示版本和实际推理设备，显存预算为 500 MB。
+YADA 直接加载环境中的 DLL，无需激活环境或修改系统 `PATH`。自定义环境可用 `YADA_CUDA_ENV` 指向含 `pyvenv.cfg` 的目录。使用 CUDA 12.8 时，将上例的目录名换为 `cuda12`，依赖换为 `cuda-toolkit[cudart,cublas,cufft]==12.8.*` 和 `nvidia-cudnn-cu12>=9.17,<10`。环境检测可显示版本和当前推理设备。
 
 ### 模型权重
 

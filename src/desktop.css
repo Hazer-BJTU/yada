@@ -156,10 +156,6 @@ header {
   cursor: pointer;
   font-size: 13px;
 }
-.speech-settings .path select {
-  flex: 1;
-  min-width: 0;
-}
 .asr-model {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr);

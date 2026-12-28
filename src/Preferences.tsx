@@ -219,6 +219,16 @@ export default function PreferencesDialog({
           </label>
         )
       })}
+      <label className="toggle">
+        任务开始时自动收起对话
+        <input
+          type="checkbox"
+          role="switch"
+          checked={p.hideChatOnRun}
+          onChange={(e) => set({ ...p, hideChatOnRun: e.target.checked })}
+        />
+      </label>
+      <small>任务结束后自动展开，不抢输入焦点。运行中可随时打开对话追加消息。</small>
       <label>
         审批与提问提醒
         <select
@@ -240,7 +250,7 @@ export default function PreferencesDialog({
           onChange={(e) => set({ ...p, avoid: e.target.checked })}
         />
       </label>
-      <small>拖动人物或对话顶部可分别移动。对话会保持可见，可能出现在桌面截图中。</small>
+      <small>拖动人物或对话顶部可分别移动。展开的对话可能出现在桌面截图中。</small>
       <div className="row">
         <h3>桌宠气泡</h3>
         <div className="grow" />

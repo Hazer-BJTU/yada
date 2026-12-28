@@ -3,6 +3,7 @@ import { FolderOpen, RefreshCw, X } from 'lucide-react'
 import { open } from '@tauri-apps/plugin-dialog'
 import {
   engineInfo,
+  speechIssue,
   installSpeech,
   cancelInstall,
   configureSpeech,
@@ -125,77 +126,83 @@ function EngineSettings({ voice, change }: Props) {
     }
   }
   const status = result ?? info?.running
-  const found = info?.cpu || info?.cuda
+  const issue = info && speechIssue(voice, info)
+  const cpu = voice.device !== 'cuda'
+  const cuda = voice.device !== 'cpu'
+  const directories: Folder[] = ['modelDir']
+  if (cuda) directories.push('cudaDir', 'cudaEnv')
+  if (cpu) directories.push('cpuDir')
   const hint = { cpuDir: info?.cpu, cudaDir: info?.cuda, cudaEnv: info?.venv, modelDir: info?.modelDir }
   return (
     <div className="speech-settings">
-      <label>
-        识别语言
-        <select
-          value={voice.language}
-          disabled={busy}
-          onChange={(e) => change({ language: e.target.value })}
-        >
-          {Object.entries(languages).map(([value, label]) => (
-            <option key={value} value={value}>
-              {label}
-            </option>
-          ))}
-        </select>
-      </label>
-      <label htmlFor="speech-device">实时识别设备</label>
-      <div className="path">
-        <select
-          id="speech-device"
-          disabled={busy}
-          value={voice.device}
-          onChange={(e) => change({ device: e.target.value })}
-        >
-          <option value="auto">自动 · 优先使用 NVIDIA 显卡</option>
-          <option value="cpu">仅 CPU</option>
-        </select>
-        <button
-          disabled={busy || !info?.ready || !found || !info?.helper || info?.preparing}
-          onClick={() => void probe()}
-        >
+      <div className="settings-pair">
+        <label>
+          识别语言
+          <select
+            value={voice.language}
+            disabled={busy}
+            onChange={(e) => change({ language: e.target.value })}
+          >
+            {Object.entries(languages).map(([value, label]) => (
+              <option key={value} value={value}>
+                {label}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label>
+          推理设备
+          <select
+            id="speech-device"
+            value={voice.device}
+            disabled={busy}
+            onChange={(e) => change({ device: e.target.value })}
+          >
+            <option value="auto">自动（优先 CUDA）</option>
+            <option value="cuda">NVIDIA GPU (CUDA)</option>
+            <option value="cpu">CPU</option>
+          </select>
+        </label>
+      </div>
+      <div className="row">
+        <small className="grow" role="status">
+          {testing
+            ? '正在预热三个模型…'
+            : !info
+              ? '正在检测…'
+              : info.preparing
+                ? '识别器预热中…'
+                : issue ||
+                  (status ? (
+                    <>
+                      {result ? '测试通过' : '当前运行'} · {status.device === 'cuda' ? 'CUDA' : 'CPU'}
+                      {status.note && (
+                        <>
+                          <br />
+                          {status.note}
+                        </>
+                      )}
+                    </>
+                  ) : (
+                    '运行库和模型已就绪'
+                  ))}
+        </small>
+        <button disabled={busy || !info || !!issue || info.preparing} onClick={() => void probe()}>
           测试推理
         </button>
       </div>
-      <small role="status">
-        {testing ? (
-          '正在加载模型并测试推理…'
-        ) : info?.preparing ? (
-          '识别器预热中…'
-        ) : status ? (
-          <>
-            {result ? '测试通过' : '正在运行'} ·{' '}
-            {status.device === 'cuda' ? 'CUDA · ' + Math.round(status.bytes / 1e6) + ' MB' : 'CPU'} ·
-            Sherpa {status.sherpa} · ONNX {status.onnx}
-            {status.note && (
-              <>
-                <br />
-                {status.note}
-              </>
-            )}
-          </>
-        ) : !info ? (
-          '正在检测…'
-        ) : !info.helper ? (
-          '缺少 asr/yada-asr.exe'
-        ) : !found ? (
-          '请指定外部 Sherpa-ONNX 运行库目录。'
-        ) : (
-          '已找到 ' +
-          [info.cpu && 'CPU', info.cuda && 'CUDA'].filter(Boolean).join('、') +
-          ' 运行库。启用语音后会预热模型。'
-        )}
-      </small>
       <details className="asr-dirs">
         <summary>运行环境与目录</summary>
         <small>
-          选择官方共享库的 lib 目录和包含 pyvenv.cfg 的 uv 环境。留空自动检测。仅使用可信的本机文件。
+          选择可信的 Sherpa-ONNX 共享库 lib 目录。{cuda && 'uv 环境请选择含 pyvenv.cfg 的目录。'}
+          留空自动检测。
         </small>
-        {(Object.keys(folders) as Folder[]).map((id) => (
+        {status && (
+          <small>
+            Sherpa-ONNX {status.sherpa} · ONNX Runtime {status.onnx}
+          </small>
+        )}
+        {directories.map((id) => (
           <div key={id}>
             <label htmlFor={'asr-' + id}>{folders[id]}</label>
             <div className="path">
@@ -226,11 +233,11 @@ function EngineSettings({ voice, change }: Props) {
             </div>
           </div>
         ))}
-        {info?.profile && voice.device === 'auto' && <small>{info.profile}</small>}
+        {cuda && info?.profile && <small>{info.profile}</small>}
         {info?.fallback && <small>应用目录不可写，已使用本机用户数据目录。</small>}
-        {info?.cpuError && <small>{info.cpuError}</small>}
-        {info?.cudaError && voice.device === 'auto' && <small>{info.cudaError}</small>}
-        {info?.envError && <small className="error">{info.envError}</small>}
+        {cpu && info?.cpuError && options.cpuDir && <small>{info.cpuError}</small>}
+        {cuda && info?.cudaError && options.cudaDir && <small>{info.cudaError}</small>}
+        {cuda && info?.envError && <small className="error">{info.envError}</small>}
       </details>
       <div className="row">
         <strong>语音模型</strong>
@@ -302,7 +309,7 @@ function EngineSettings({ voice, change }: Props) {
           )
         })}
       <small>
-        模型分别安装，保存后使用所选版本。GPU 预览的显存预算为 500 MB，分段校正在 CPU 上执行。
+        三个模型使用同一推理设备，启用听写后常驻。{cuda && '使用 CUDA 时建议选择 SenseVoice FP32。'}
       </small>
       <label className="toggle">
         转写完成后直接发送
