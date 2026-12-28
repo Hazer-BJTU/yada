@@ -1,7 +1,14 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { advance, resting, statusOf, type Activity } from '../src/activity.ts'
-import { thoughtPreview, bubbleLine, enqueue, enqueueAction, settled } from '../src/bubble.ts'
+import {
+  thoughtPreview,
+  bubbleLine,
+  enqueue,
+  enqueueAction,
+  enqueueResponse,
+  settled,
+} from '../src/bubble.ts'
 import {
   bubbleLayout,
   portraitHead,
@@ -28,8 +35,9 @@ function step(a: Activity, name: string, data: unknown = {}, now = 0, run = 'r')
 const start = step(resting, 'run_started')
 const thought = { reasoning: text('核对项目配置。还有其他内容。'), content: [text('正文')] }
 const read = { name: 'read_text', arguments: { path: 'D:/work/package.json' } }
+const intermediate = { ...thought, tool_calls: 1, content: [text('先检查'), text('依赖。下句省略。')] }
 
-test('only text in the optional preview is eligible, never content, code or credentials', () => {
+test('thoughts come only from a displayable reasoning preview', () => {
   assert.equal(thoughtPreview(thought.reasoning, true), '核对项目配置。')
   for (const v of [
     null,
@@ -48,6 +56,89 @@ test('only text in the optional preview is eligible, never content, code or cred
   }
   assert.equal(step(start, 'model_response', { content: thought.content }).cues, undefined)
   assert.equal(bubbleLine('thinking', 'both', 0)?.text, '思考中')
+})
+
+test('only tool-bearing steps contribute a separate first sentence from the answer', () => {
+  const preview = (data: Parameters<typeof enqueueResponse>[1], bubbleMode = 'both') =>
+    enqueueResponse(undefined, data, 0, { ...options, bubbleMode })?.map((c) => c.text)
+  assert.deepEqual(preview(intermediate), ['核对项目配置。', '先检查依赖。'])
+  assert.deepEqual(preview(intermediate, 'thought'), ['核对项目配置。'])
+  assert.deepEqual(preview(intermediate, 'reply'), ['先检查依赖。'])
+  for (const mode of ['action', 'status', 'off']) assert.equal(preview(intermediate, mode), undefined)
+  assert.deepEqual(preview({ ...intermediate, content: [thought.reasoning] }), ['核对项目配置。'])
+  assert.deepEqual(preview({ ...intermediate, reasoning: text('检查密钥。') }), ['先检查依赖。'])
+  assert.deepEqual(preview({ invokes: [read], content: [text('读取配置。')] }), ['读取配置。'])
+  assert.deepEqual(preview({ ...intermediate, tool_calls: 0 }), ['核对项目配置。'])
+  assert.equal(preview({ content: [text('最终答复')] }), undefined)
+  for (const content of [
+    [text('访问 https://example.org')],
+    [text('查看 API_'), text('KEY。')],
+    [{ ...text('已省略'), omitted: true }],
+    [{ ...text('附件'), modality: 'image' }],
+    [{ type: 'tool_result', raw: '工具输出' }],
+  ])
+    assert.equal(preview({ content, tool_calls: 1 }), undefined)
+})
+
+test('approval interrupts painting but preserves unread text until the last request closes', () => {
+  const response = step(start, 'model_response', intermediate, 100)
+  const proposed = step(response, 'tool_calls', [{ ...read, security: 'require_confirm' }], 101)
+  const prompt = {
+    type: 'confirmation',
+    session: 'chat',
+    confirmation: { confirmation_id: 'a', call: read },
+  }
+  const waiting = advance(proposed, 'chat', { ...prompt, open: true }, options, 122)
+  assert.equal(waiting.cues, undefined)
+  assert.equal(bubbleLine(statusOf(waiting), 'both', 1)?.kind, 'wait')
+  const question = { type: 'questions', session: 'chat', questions: [{}] }
+  const both = advance(waiting, 'chat', question, options, 700)
+  const pending = advance(both, 'chat', { ...prompt, open: false }, options, 5000)
+  assert.equal(statusOf(pending), 'question')
+  assert.equal(pending.cues, undefined)
+  const resumed = advance(pending, 'chat', { ...question, questions: [] }, options, 12000)
+  assert.deepEqual(
+    resumed.cues?.map((c) => c.kind),
+    ['thought', 'reply'],
+  )
+  assert.equal(resumed.cues![0].until, 12000 + response.cues![0].until - 122)
+  assert.equal(resumed.cues![1].until, 12000 + response.cues![1].until - 122)
+  assert.equal(resumed.paused, undefined)
+  const allowed = advance(
+    waiting,
+    'chat',
+    { ...prompt, open: false, confirmation: { ...prompt.confirmation, decision: 'approved' } },
+    options,
+    6000,
+  )
+  assert.deepEqual(
+    allowed.cues?.map((c) => c.kind),
+    ['thought', 'reply', 'read'],
+  )
+  assert.equal(allowed.cues?.[2].text, '正在读取 package.json')
+  const cancelled = step(waiting, 'run_finished', { status: 'cancelled' }, 700)
+  assert.equal(cancelled.paused, undefined)
+  assert.equal(advance(cancelled, 'chat', { ...prompt, open: false }, options, 800).cues, undefined)
+})
+
+test('a tool burst cannot evict the current thought or a buffered answer', () => {
+  const response = step(start, 'model_response', intermediate, 100)
+  const tools = step(response, 'tool_calls', [read], 102)
+  const final = step(
+    tools,
+    'model_response',
+    { reasoning: text('核对完毕。'), content: [text('已完成')] },
+    300,
+  )
+  assert.deepEqual(
+    final.cues?.map((c) => c.kind),
+    ['thought', 'reply', 'thought'],
+  )
+  assert.equal(final.cues![0], response.cues![0])
+  assert.equal(final.cues![2].until - final.cues![1].until, 2250)
+  assert.deepEqual(step(final, 'tool_calls', [read], 350).cues, final.cues)
+  assert.equal(bubbleLine('working', 'action', 0, final.cues![1])?.text, '执行中')
+  assert.equal(bubbleLine('working', 'reply', 0, final.cues![1])?.text, '先检查依赖。')
 })
 
 test('late results do not cut off a thought or restart its reading interval', () => {
@@ -109,7 +200,7 @@ test('actions use a safe description independent of arguments, previews and raw 
   assert.equal(enqueueAction(undefined, [read], 0, { ...options, bubbleMode: 'thought' }), undefined)
 })
 
-test('approval, questions, cancellation and disconnect clear the queue. Replay stays quiet', () => {
+test('waiting interrupts playback, cancellation and disconnect clear it, and replay stays quiet', () => {
   const a = step(start, 'model_response', thought)
   assert.ok(a.cues?.length)
   const waiting = advance(
@@ -136,7 +227,11 @@ test('approval, questions, cancellation and disconnect clear the queue. Replay s
       {
         type: 'subscribed',
         session: { session_id: 'chat', connected: true, spec: {} },
-        transcript: [event('run_started'), event('model_response', thought), event('tool_calls', [read])],
+        transcript: [
+          event('run_started'),
+          event('model_response', intermediate),
+          event('tool_calls', [read]),
+        ],
       },
       options,
       50,

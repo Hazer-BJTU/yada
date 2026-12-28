@@ -1,13 +1,5 @@
 import type { Frame } from './api.ts'
-import {
-  enqueue,
-  enqueueAction,
-  settled,
-  thoughtPreview,
-  canThink,
-  type Cue,
-  type BubbleOptions,
-} from './bubble.ts'
+import { enqueueAction, enqueueResponse, settled, type Cue, type BubbleOptions } from './bubble.ts'
 
 export const idlePoses = ['idle', 'smile', 'hair'] as const
 export type IdlePose = (typeof idlePoses)[number]
@@ -48,6 +40,7 @@ export type Activity = {
   approvals: string[]
   question: boolean
   cues?: Cue[]
+  paused?: { kind: Cue['kind']; text: string; remaining: number }[]
 }
 export const resting: Activity = { phase: 'idle', run: '', approvals: [], question: false }
 
@@ -89,9 +82,9 @@ function worker(
   if (run && current.run && run !== current.run) return current
   switch (event.event) {
     case 'model_response': {
-      if (replay || !current.run || !options || !canThink(options.bubbleMode)) return current
-      const text = thoughtPreview(event.data?.reasoning, options.bubblePrivacy)
-      return text ? { ...current, cues: enqueue(current.cues, { kind: 'thought', text }, now) } : current
+      if (replay || !current.run || !options) return current
+      const cues = enqueueResponse(current.cues, event.data, now, options)
+      return cues === current.cues ? current : { ...current, cues }
     }
     case 'tool_calls':
       return {
@@ -127,6 +120,33 @@ function worker(
   }
 }
 
+// A confirmation often arrives before the first bubble can paint. Pause
+// unread text while waiting, but never replay a proposed tool as an action.
+function updateWait(current: Activity, approvals: string[], question: boolean, now: number): Activity {
+  const next: Activity = { ...current, approvals, question, phase: 'working', cues: undefined }
+  if (approvals.length || question) {
+    if (!next.paused && current.cues) {
+      let start = now
+      next.paused = []
+      for (const cue of current.cues) {
+        const remaining = cue.until - start
+        start = Math.max(start, cue.until)
+        // Avoid flashing a nearly finished fragment on resume.
+        if ((cue.kind === 'thought' || cue.kind === 'reply') && remaining >= 750)
+          next.paused.push({ kind: cue.kind, text: cue.text, remaining })
+      }
+    }
+  } else if (next.paused) {
+    let until = now
+    next.cues = next.paused.map(({ kind, text, remaining }) => {
+      until += remaining
+      return { kind, text, until }
+    })
+    next.paused = undefined
+  }
+  return next
+}
+
 // Observe only the selected session. A replay can restore work in progress but never celebrates old work.
 export function advance(
   current: Activity,
@@ -141,7 +161,7 @@ export function advance(
     typeof frame.session === 'object' &&
     frame.session?.session_id === id
   ) {
-    let state = frame.replay_reset ? resting : { ...current, cues: undefined }
+    let state = frame.replay_reset ? resting : { ...current, cues: undefined, paused: undefined }
     for (const env of frame.transcript ?? []) {
       if (env.session_id === id) state = worker(state, env, true)
     }
@@ -161,19 +181,20 @@ export function advance(
       const approvals = current.approvals.filter((k) => k !== key)
       if (frame.open) approvals.push(key)
       else if (approvals.length === current.approvals.length) return current
-      return {
-        ...current,
-        approvals,
-        phase: 'working',
-        cues:
-          !frame.open && frame.confirmation?.decision === 'approved' && !approvals.length
-            ? enqueueAction(undefined, [frame.confirmation.call], now, options, true)
-            : undefined,
+      const next = updateWait(current, approvals, current.question, now)
+      if (
+        !frame.open &&
+        frame.confirmation?.decision === 'approved' &&
+        !approvals.length &&
+        !next.question
+      ) {
+        next.cues = enqueueAction(next.cues, [frame.confirmation.call], now, options, true)
       }
+      return next
     }
     case 'questions':
       if (!frame.questions?.length && !current.question) return current
-      return { ...current, question: !!frame.questions?.length, phase: 'working', cues: undefined }
+      return updateWait(current, current.approvals, !!frame.questions?.length, now)
     default:
       return current
   }

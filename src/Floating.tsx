@@ -16,7 +16,7 @@ import { describe, feed } from './api'
 import { chatSnapshot, handleChat, type ChatSnapshot, type ChatEvent } from './companionChat'
 import type { Frame, Session } from './api'
 import { advance, resting, statusOf, type Status } from './activity'
-import { bubbleLine, canThink, canDescribe, type BubbleLine } from './bubble'
+import { bubbleLine, canThink, canShowReply, canDescribe, type BubbleLine } from './bubble'
 import { useBubble } from './useBubble'
 import { useAppearance } from './Companion'
 import type { Conversation } from './conversation'
@@ -83,7 +83,7 @@ function useStatus(session: string, worker: string | undefined, prefs: Preferenc
     return () => feed.removeEventListener('frame', receive)
   }, [session, worker])
   useLayoutEffect(() => {
-    setActivity((old) => (old.cues?.length ? { ...old, cues: undefined } : old))
+    setActivity((old) => (old.cues || old.paused ? { ...old, cues: undefined, paused: undefined } : old))
   }, [bubbleMode, bubblePrivacy, suppressed])
   const cue = suppressed ? undefined : activity.cues?.[0]
   useEffect(() => {
@@ -122,6 +122,15 @@ function useBubblePreview(allowed: boolean) {
             status: 'thinking' as const,
             ms: 2850,
             line: { kind: 'thought' as const, text: '先看看项目里有没有现成的测试脚本。' },
+          },
+        ]
+      : []),
+    ...(canShowReply(mode)
+      ? [
+          {
+            status: 'working' as const,
+            ms: 2500,
+            line: { kind: 'reply' as const, text: '我先检查一下项目配置。' },
           },
         ]
       : []),

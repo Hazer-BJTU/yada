@@ -1,6 +1,7 @@
 import type { BubbleLine, BubbleKind } from './bubble'
 import { bubbleLayout, type Rect, type PortraitPosition } from './windowLayout'
 const icons: Record<BubbleKind, string> = {
+  reply: 'M5 4h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2h-9l-5 3v-3a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2zM7 9h10M7 13h6',
   thought:
     'M14 3v4m-2-2h4M7 9l2 4 4 2-4 2-2 4-2-4-4-2 4-2L7 9zm11-2 1.2 2.8L22 11l-2.8 1.2L18 15l-1.2-2.8L14 11l2.8-1.2L18 7z',
   read: 'M13 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9l-7-7v7h7M8 13h8m-8 4h6',

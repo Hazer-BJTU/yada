@@ -1,14 +1,16 @@
 import type { Status } from './activity.ts'
 
 export const bubbleModes = {
-  both: '思考与动作片段',
+  both: '思考、中间回复与动作',
   thought: '仅思考片段',
+  reply: '仅中间回复',
   action: '仅动作片段',
   status: '仅显示状态',
   off: '关闭气泡',
 }
 export type BubbleKind =
   | 'thought'
+  | 'reply'
   | 'read'
   | 'edit'
   | 'command'
@@ -28,16 +30,17 @@ type ActionHint = {
   at: number
 }
 export const canThink = (mode: string) => mode === 'both' || mode === 'thought'
+export const canShowReply = (mode: string) => mode === 'both' || mode === 'reply'
 export const canDescribe = (mode: string) => mode === 'both' || mode === 'action'
 
-// Never display a tool payload, the raw model answer, metadata or a template-generated thought.
-// Only a text preview explicitly supplied for display by the Hub is eligible.
+// Both previews use the same privacy rules. Only inspect display text from
+// the Hub, never provider extras, tool arguments or results.
 const sensitive =
   /[<>{}\x00-\x08\x0e-\x1f\x7f\u202a-\u202e\u2066-\u2069]|(?:api[ _-]?key|access[ _-]?key|bearer|token|secret|password|passphrase|credentials?|cookie|密钥|令牌|口令|密码|私钥|验证码|身份证)|\b(?:sk|ghp|github_pat|xoxb)[_-]|[A-Za-z0-9_+=-]{26,}/i
 const privateDetail =
   /[\\/@$`|=]|[A-Z]:|(?:\d[ -]?){7}|\b(?:cmd|pwsh|powershell|curl|npm|pip|git|cargo|ssh|python|node|sudo|bash)\s|\b(?:\d{1,3}\.){3}\d{1,3}\b/i
 
-export function thoughtPreview(value: unknown, privacy: boolean): string {
+function displayText(value: unknown): string {
   if (!value || typeof value !== 'object') return ''
   const part = value as Record<string, unknown>
   if (
@@ -47,7 +50,11 @@ export function thoughtPreview(value: unknown, privacy: boolean): string {
     typeof part.raw !== 'string'
   )
     return ''
-  const raw = part.raw.trim().slice(0, 512)
+  return part.raw
+}
+
+function firstSentence(value: string, privacy: boolean): string {
+  const raw = value.trim().slice(0, 512)
   const sentence = raw.split(/[\r\n]|(?<=[。！？])|(?<=[.!?])\s/)[0].trim()
   if (!sentence || sensitive.test(sentence) || (privacy && privateDetail.test(sentence))) return ''
   const words = sentence
@@ -57,6 +64,41 @@ export function thoughtPreview(value: unknown, privacy: boolean): string {
   if (!/[\p{L}]/u.test(words)) return ''
   const chars = Array.from(words)
   return chars.length > 72 ? chars.slice(0, 71).join('') + '…' : words
+}
+
+export function thoughtPreview(value: unknown, privacy: boolean): string {
+  return firstSentence(displayText(value), privacy)
+}
+
+type ResponsePreview = { reasoning?: unknown; content?: unknown; tool_calls?: number; invokes?: unknown }
+
+export function enqueueResponse(
+  cues: Cue[] | undefined,
+  data: ResponsePreview | undefined,
+  now: number,
+  { bubbleMode, bubblePrivacy }: BubbleOptions,
+) {
+  if (!data) return cues
+  const thought = canThink(bubbleMode) ? thoughtPreview(data.reasoning, bubblePrivacy) : ''
+  if (thought) cues = enqueue(cues, { kind: 'thought', text: thought }, now)
+
+  // The same committed response tells us whether it proposed a tool.
+  // A later tool event can arrive after a different step or be omitted.
+  const count = data.tool_calls ?? (Array.isArray(data.invokes) ? data.invokes.length : 0)
+  if (
+    !canShowReply(bubbleMode) ||
+    !Number.isSafeInteger(count) ||
+    count < 1 ||
+    !Array.isArray(data.content)
+  )
+    return cues
+  let raw = ''
+  for (const part of data.content) {
+    raw += displayText(part).slice(0, 512 - raw.length)
+    if (raw.length >= 512) break
+  }
+  const text = firstSentence(raw, bubblePrivacy)
+  return text && text !== thought ? enqueue(cues, { kind: 'reply', text }, now) : cues
 }
 
 function filename(path: unknown, privacy: boolean) {
@@ -159,8 +201,10 @@ function describeAction(h: ActionHint) {
   }
 }
 
-// Keep the cue being read. At most two more wait behind it. Discard the
-// oldest waiting cue when a burst would put the pet too far behind the run.
+// Keep the current cue and two more. In a burst, preserve model text
+// before generic tool labels. Break ties by dropping the oldest waiter.
+const priority = (line: BubbleLine) => (line.kind === 'thought' ? 2 : line.kind === 'reply' ? 1 : 0)
+
 export function enqueue(
   cues: Cue[] | undefined,
   line: BubbleLine,
@@ -174,13 +218,18 @@ export function enqueue(
     live[live.length - 1] = { ...line, action, until: last.until }
     return live
   }
-  const duration =
-    line.kind === 'thought' ? Math.min(3200, 2100 + Array.from(line.text).length * 30) : 2000
-  if (live.length === 3) {
-    const latest = live[2]
-    live.splice(1, 2, { ...latest, until: live[0].until + (latest.until - live[1].until) })
+  const duration = priority(line) ? Math.min(3200, 2100 + Array.from(line.text).length * 30) : 2000
+  live.push({ ...line, action, until: (last?.until ?? now) + duration })
+  if (live.length > 3) {
+    let drop = 1
+    for (let i = 2; i < live.length; i++) {
+      if (priority(live[i]) < priority(live[drop])) drop = i
+    }
+    const span = live[drop].until - live[drop - 1].until
+    live.splice(drop, 1)
+    for (let i = drop; i < live.length; i++) live[i] = { ...live[i], until: live[i].until - span }
   }
-  return [...live, { ...line, action, until: (live.at(-1)?.until ?? now) + duration }]
+  return live
 }
 export function enqueueAction(
   cues: Cue[] | undefined,
@@ -235,7 +284,15 @@ export function bubbleLine(
     }
   if (status === 'failed') return { kind: 'failed', text: '任务未完成' }
   if (status === 'cancelled') return { kind: 'failed', text: '任务已取消' }
-  if (cue && (cue.kind === 'thought' ? canThink(mode) : canDescribe(mode))) return cue
+  if (
+    cue &&
+    (cue.kind === 'thought'
+      ? canThink(mode)
+      : cue.kind === 'reply'
+        ? canShowReply(mode)
+        : canDescribe(mode))
+  )
+    return cue
   if (status === 'done') return { kind: 'done', text: '任务已完成' }
   if (status === 'working') return { kind: 'tool', text: '执行中', dots: true }
   return { kind: 'thought', text: '思考中', dots: true }
