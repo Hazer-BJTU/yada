@@ -46,10 +46,50 @@ test('approvals use vertical space on narrow displays, then reuse the chat when 
   const low = { ...chat, y: 248 }
   assert.equal(decisionLayout(small, low, undefined, undefined, 250)?.side, 'above')
   assert.equal(decisionLayout(small, { ...chat, y: 130 }, undefined, undefined, 250), undefined)
-  assert.equal(
-    decisionLayout(small, low, { x: 150, y: 36, width: 120, height: 190 }, undefined, 220),
-    undefined,
-  )
+  const portrait = { x: 150, y: 36, width: 120, height: 190 }
+  assert.deepEqual(decisionLayout(small, low, portrait, undefined, 220), {
+    side: 'above',
+    bounds: { x: 280, y: 28, width: 366, height: 210 },
+  })
+  assert.equal(decisionLayout(small, low, { ...portrait, width: 500 }, undefined, 220), undefined)
+  const free = { x: 140, y: 280, width: 366, height: 210 }
+  const blocked = decisionLayout(small, low, { ...portrait, width: 500 }, free, 220)!
+  assert.equal(blocked.side, 'free')
+  assert.equal(blocked.bounds.y + blocked.bounds.height + 10, low.y)
+})
+
+test('wrapping a command in a narrow space cannot change the next docking side or width', () => {
+  const screen = {
+    scaleFactor: 1,
+    workArea: { position: { x: 0, y: 0 }, size: { width: 1000, height: 900 } },
+  }
+  const chat = { x: 170, y: 385, width: 510, height: 510 }
+  const pet = { x: 852, y: 614, width: 132, height: 220 }
+  const first = decisionLayout([screen], chat, pet, undefined, 214)!
+  // The same line takes 244 px at 310 px width and 214 px at 366 px.
+  const wrapped = decisionLayout([screen], chat, pet, undefined, 244)!
+  assert.equal(wrapped.side, first.side)
+  assert.equal(wrapped.bounds.width, first.bounds.width)
+  assert.equal(wrapped.bounds.x, first.bounds.x)
+  const measure = (r: Rect) => decisionLayout([screen], chat, pet, undefined, r.width < 325 ? 244 : 214)
+  const settled = measure(first.bounds)!
+  assert.deepEqual(measure(settled.bounds), settled)
+})
+
+test('a detached approval avoids the chat without losing its saved location or display', () => {
+  const chat = { x: 800, y: 180, width: 660, height: 780 }
+  const saved = { x: 900, y: 330, width: 549, height: 300 }
+  const moved = decisionLayout(screens, chat, undefined, saved, 200)!
+  assert.equal(moved.side, 'free')
+  assert.equal(moved.bounds.x, chat.x + chat.width + 15)
+  assert.equal(moved.bounds.y, saved.y)
+  assert.deepEqual(decisionLayout(screens, undefined, undefined, saved, 200)?.bounds, saved)
+  const other = { x: -1060, y: -250, width: 458, height: 250 }
+  assert.deepEqual(decisionLayout(screens, chat, undefined, other, 200)?.bounds, other)
+
+  const full = { ...main.workArea.position, ...main.workArea.size }
+  assert.deepEqual(decisionLayout([main], full, undefined, saved, 200), { side: 'free', bounds: saved })
+  assert.equal(decisionLayout([main], full, undefined, undefined, 200), undefined)
 })
 
 test('detaching, snapping back and unplugging the second monitor respect its DPI and origin', () => {

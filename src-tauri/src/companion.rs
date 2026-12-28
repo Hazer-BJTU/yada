@@ -102,7 +102,13 @@ pub async fn decision_window(window: WebviewWindow, create: bool) -> Result<(), 
         .iter()
         .find(|w| w.label == "decision")
         .ok_or("缺少审批窗口配置")?;
+    // Windows keeps an owned popup above its owner even when the user
+    // focuses the chat. Both windows can still be dragged or hidden separately.
+    let chat = app
+        .get_webview_window("conversation")
+        .ok_or("未找到对话窗口")?;
     let popup = WebviewWindowBuilder::from_config(app, config)
+        .and_then(|b| b.owner(&chat))
         .and_then(|b| b.build())
         .map_err(|e| e.to_string())?;
     let (tx, rx) = tokio::sync::oneshot::channel();

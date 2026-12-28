@@ -16,6 +16,7 @@ export type DecisionView = {
   error: string
 }
 export type PopupView = { generation: number; data: DecisionView; bounds: Rect; free: boolean }
+export type DecisionSize = { generation: number; width: number; height: number }
 
 export function childSessions(sessions: Session[], parent: string) {
   return sessions.filter((s) => s.kind === 'headless' && s.subagent?.parent === parent)

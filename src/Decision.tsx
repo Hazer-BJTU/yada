@@ -10,7 +10,13 @@ import {
   MessageCircleQuestion,
   ArrowLeft,
 } from 'lucide-react'
-import { describeRequest, type DecisionItem, type DecisionView, type PopupView } from './decisions'
+import {
+  describeRequest,
+  type DecisionItem,
+  type DecisionView,
+  type PopupView,
+  type DecisionSize,
+} from './decisions'
 import { usePanelAppearance } from './panelAppearance'
 import type { ChatCommand } from './companionChat'
 
@@ -68,10 +74,12 @@ export function Decisions({
   data,
   inline = false,
   free = false,
+  generation,
 }: {
   data: DecisionView
   inline?: boolean
   free?: boolean
+  generation?: number
 }) {
   const { items, owner, target } = data
   const [selected, select] = useState(items[0].key)
@@ -131,17 +139,24 @@ export function Decisions({
     })
   }, [items])
   useLayoutEffect(() => {
-    if (inline || !shell.current) return
+    const panel = shell.current
+    if (inline || !panel || !generation) return
     const nodes = Array.from(
-      shell.current.querySelectorAll<HTMLElement>('.review-bar,.request-content,.review-actions'),
+      panel.querySelectorAll<HTMLElement>('.review-bar,.request-content,.review-actions'),
     )
+    let last: DecisionSize | undefined
     const observer = new ResizeObserver(() => {
-      const height = Math.ceil(nodes.reduce((n, el) => n + el.offsetHeight, 0))
-      void win.emitTo('main', 'decision-height', height)
+      // Sum fractional CSS pixels before rounding. Monitor coordinates use
+      // physical pixels, so report the actual width that produced this height.
+      const height = Math.ceil(nodes.reduce((n, el) => n + el.getBoundingClientRect().height, 0))
+      const width = Math.round(panel.getBoundingClientRect().width * window.devicePixelRatio)
+      if (last?.width === width && last.height === height) return
+      last = { generation, width, height }
+      void win.emitTo('main', 'decision-height', last)
     })
     nodes.forEach((node) => observer.observe(node))
     return () => observer.disconnect()
-  }, [inline, listing, item.key])
+  }, [inline, listing, item.key, generation])
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
       if (e.key !== 'Escape' || e.isComposing || e.keyCode === 229) return
@@ -328,7 +343,12 @@ export function DecisionWindow() {
   if (!popup) return null
   return (
     <div className="review-surface">
-      <Decisions key={popup.data.owner} free={popup.free} data={popup.data} />
+      <Decisions
+        key={popup.data.owner}
+        generation={popup.generation}
+        free={popup.free}
+        data={popup.data}
+      />
     </div>
   )
 }

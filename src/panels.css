@@ -500,6 +500,8 @@
 .request-scroll {
   min-height: 0;
   overflow: auto;
+  /* Keep wrapping independent of whether this particular request scrolls. */
+  scrollbar-gutter: stable;
   scrollbar-width: thin;
   overscroll-behavior: contain;
   flex: 1;

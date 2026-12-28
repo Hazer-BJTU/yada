@@ -35,6 +35,38 @@ function wrap(ctx: CanvasRenderingContext2D, text: string, width: number, limit:
   return lines
 }
 
+// Trace the pointer as part of the lower edge. Two translucent fills would
+// double the alpha at their joint and leave a border across the pointer.
+function outline(
+  ctx: CanvasRenderingContext2D,
+  width: number,
+  body: number,
+  height: number,
+  dpi: number,
+  tip: number,
+  direction: number,
+) {
+  const inset = dpi / 2
+  const right = width - inset,
+    bottom = body - inset
+  const radius = 15 * dpi
+  const half = 7 * dpi
+  const margin = inset + radius + half + 3 * dpi
+  // Keep both shoulders on the straight edge even when aiming near a corner.
+  const center = Math.max(margin, Math.min(width - margin, tip))
+  const x = center + (direction || Math.sign(tip - center)) * 6 * dpi
+  const y = height - inset
+  ctx.moveTo(inset + radius, inset)
+  ctx.arcTo(right, inset, right, bottom, radius)
+  ctx.arcTo(right, bottom, inset, bottom, radius)
+  ctx.arcTo(center + half, bottom, x, y, 2 * dpi)
+  ctx.arcTo(x, y, center - half, bottom, dpi)
+  ctx.arcTo(center - half, bottom, inset, bottom, 2 * dpi)
+  ctx.arcTo(inset, bottom, inset, inset, radius)
+  ctx.arcTo(inset, inset, right, inset, radius)
+  ctx.closePath()
+}
+
 export function drawBubble(
   pet: PortraitPosition,
   line: BubbleLine,
@@ -70,24 +102,20 @@ export function drawBubble(
     canvas.height = height
     ctx.fillStyle = dark ? 'rgba(27,30,37,.94)' : 'rgba(255,255,255,.96)'
     ctx.beginPath()
-    ctx.roundRect(dpi / 2, dpi / 2, width - dpi, h - dpi, px(15))
+    if (thought) ctx.roundRect(dpi / 2, dpi / 2, width - dpi, h - dpi, px(15))
+    else outline(ctx, width, h, height, dpi, tip, direction)
     ctx.fill()
     ctx.strokeStyle = dark ? 'rgba(217,225,238,.20)' : 'rgba(98,116,143,.28)'
     ctx.lineWidth = dpi
     ctx.stroke()
-    ctx.beginPath()
     if (thought) {
+      ctx.beginPath()
       ctx.arc(tip, h + px(4.2), px(2.8), 0, Math.PI * 2)
       const x = tip + direction * px(8)
-      ctx.moveTo(x, h + px(10))
+      ctx.moveTo(x + px(1.8), h + px(10))
       ctx.arc(x, h + px(10), px(1.8), 0, Math.PI * 2)
-    } else {
-      ctx.moveTo(tip - px(7), h - dpi)
-      ctx.lineTo(tip + px(7), h - dpi)
-      ctx.lineTo(tip + direction * px(7), h + px(5.5))
-      ctx.closePath()
+      ctx.fill()
     }
-    ctx.fill()
     ctx.save()
     ctx.translate(margin, px(13))
     ctx.scale((dpi * 17) / 24, (dpi * 17) / 24)

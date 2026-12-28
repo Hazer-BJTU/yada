@@ -12,7 +12,7 @@ import {
   type Screen,
   type Side,
 } from './windowLayout'
-import type { DecisionView, PopupView } from './decisions'
+import type { DecisionSize, DecisionView, PopupView } from './decisions'
 import { usePanelVisibility } from './panelAppearance'
 import type { Preferences } from './settings'
 
@@ -84,6 +84,12 @@ export function useDecisions(
   const inline = visible && opened && (fallback || (screens.length > 0 && !placement))
   const separate = visible && !suspended && !fallback && !!placement
   const generation = usePanelVisibility('decision', separate, fail)
+  const measure = useEffectEvent((size: DecisionSize) => {
+    if (!generation || size.generation !== generation || !placement) return
+    if (Math.abs(size.width - placement.bounds.width) > 1 || !Number.isFinite(size.height)) return
+    const next = Math.max(190, Math.min(480, Math.ceil(size.height)))
+    setHeight((old) => (Math.abs(old - next) > 1 ? next : old))
+  })
   const started = useRef(false)
   const count = useRef(0)
   const post = useEffectEvent(() => {
@@ -128,9 +134,7 @@ export function useDecisions(
       }),
       win.listen('portrait-moved', () => refresh((n) => n + 1)),
       win.listen('decision-ready', () => void post().catch(error)),
-      win.listen<number>('decision-height', (e) => {
-        if (Number.isFinite(e.payload)) setHeight(Math.round(e.payload))
-      }),
+      win.listen<DecisionSize>('decision-height', (e) => measure(e.payload)),
       win.listen('decision-dock', () => dock()),
       win.listen('decision-screen', () => reload()),
       win.listen<[number, number, number, number]>(

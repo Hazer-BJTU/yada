@@ -204,6 +204,24 @@ export function clearDecisionPosition() {
 
 export type Side = 'left' | 'right' | 'above' | 'below'
 type Placement = { bounds: Rect; side: Side | 'free' }
+
+// Maximum spaces on each side of an obstacle. The obstacle may straddle
+// displays, so the remaining space must stay inside this work area.
+function around(work: Rect, obstacle: Rect, gap: number) {
+  const endX = work.x + work.width,
+    endY = work.y + work.height
+  const right = clamp(obstacle.x + obstacle.width + gap, work.x, endX)
+  const below = clamp(obstacle.y + obstacle.height + gap, work.y, endY)
+  const left = clamp(obstacle.x - gap, work.x, endX)
+  const above = clamp(obstacle.y - gap, work.y, endY)
+  return {
+    right: { ...work, x: right, width: endX - right },
+    left: { ...work, width: left - work.x },
+    below: { ...work, y: below, height: endY - below },
+    above: { ...work, height: above - work.y },
+  }
+}
+
 export function decisionLayout(
   screens: Screen[],
   chat: Rect | undefined,
@@ -220,10 +238,12 @@ export function decisionLayout(
   const px = (n: number) => Math.round(n * dpi)
   const gap = px(10)
   const width = Math.min(px(366), work.width)
-  const h = Math.min(px(clamp(height, 190, 480)), work.height)
-  if (free) return { side: 'free', bounds: fit({ ...free, width, height: h }, work) }
-  if (drop && !anchor) return undefined
-  if (!anchor)
+  const maxHeight = Math.min(px(480), work.height)
+  const h = Math.min(px(clamp(height, 190, 480)), maxHeight)
+  const saved = free && fit({ ...free, width, height: h }, work)
+  if (saved && (!chat || !overlap(work, chat))) return { side: 'free', bounds: saved }
+  if (!anchor) {
+    if (drop) return
     return {
       side: 'free',
       bounds: fit(
@@ -231,60 +251,62 @@ export function decisionLayout(
         work,
       ),
     }
-
-  // Shrink to the available side before considering a different axis.
-  // Work areas and anchors stay in physical pixels even on secondary monitors.
-  const candidates: { side: Side; bounds: Rect; score: number }[] = []
-  for (const side of ['right', 'left', 'below', 'above'] as const) {
-    const horizontal = side === 'right' || side === 'left'
-    const room =
-      side === 'right'
-        ? work.x + work.width - anchor.x - anchor.width - gap
-        : side === 'left'
-          ? anchor.x - work.x - gap
-          : side === 'above'
-            ? anchor.y - work.y - gap
-            : work.y + work.height - anchor.y - anchor.height - gap
-    const w = horizontal ? Math.min(room, width) : width
-    const size = horizontal ? h : Math.min(room, h)
-    if (w < px(300) || size < px(184)) continue
-    const x =
-      side === 'right' ? anchor.x + anchor.width + gap : side === 'left' ? anchor.x - w - gap : anchor.x
-    const y =
-      side === 'below'
-        ? anchor.y + anchor.height + gap
-        : side === 'above'
-          ? anchor.y - size - gap
-          : chat
-            ? anchor.y
-            : anchor.y + anchor.height - size
-    const bounds = fit({ x, y, width: w, height: size }, work)
-    if (overlap(bounds, anchor)) continue
-    const covered = portrait ? overlap(bounds, portrait) : 0
-    const score =
-      (covered ? 1000 + covered / (w * size) : 0) +
-      (side === preferred ? -100 : 0) +
-      (horizontal ? 0 : 20) +
-      (1 - (w * size) / (width * h)) * 10
-    if (drop) {
-      const dx = Math.abs(drop.x - bounds.x),
-        dy = Math.abs(drop.y - bounds.y)
-      const edge =
-        side === 'left'
-          ? Math.abs(drop.x + drop.width - bounds.x - w)
-          : side === 'above'
-            ? Math.abs(drop.y + drop.height - bounds.y - size)
-            : horizontal
-              ? dx
-              : dy
-      if (edge > px(20) || (horizontal ? dy : dx) > px(64)) continue
-    }
-    candidates.push({ side, bounds, score })
   }
-  const best = candidates.sort((a, b) => a.score - b.score)[0]
-  if (best && (!chat || !portrait || !overlap(best.bounds, portrait)))
-    return { side: best.side, bounds: best.bounds }
-  // No clear space next to chat: use its existing surface, never stack windows.
-  if (chat || drop) return undefined
+
+  // A change in width may wrap a command onto more lines. Choose a fixed
+  // space from the screen geometry alone, then fit the measured height in it.
+  const spaces = around(work, anchor, gap)
+  let best: { side: Side; space: Rect; score: number } | undefined
+  // Clamping to a side's space aligns the near edges automatically. The
+  // other axis follows the chat's top edge or the portrait's feet.
+  const position = (space: Rect, size: number) =>
+    fit(
+      {
+        x: free?.x ?? anchor.x,
+        y: free?.y ?? (chat ? anchor.y : anchor.y + anchor.height - size),
+        width,
+        height: size,
+      },
+      space,
+    )
+  for (const side of ['right', 'left', 'below', 'above'] as const) {
+    const outer = spaces[side]
+    const horizontal = side === 'right' || side === 'left'
+    const regions =
+      chat && portrait && overlap(outer, portrait) ? Object.values(around(outer, portrait, gap)) : [outer]
+    // Keep a detached panel as close as possible to its saved coordinates.
+    const reference = free ?? position(outer, maxHeight)
+    for (const space of regions) {
+      if (space.width < px(300) || space.height < px(184)) continue
+      const capacity = position(space, free ? px(184) : maxHeight)
+      const distance = (Math.abs(reference.x - capacity.x) + Math.abs(reference.y - capacity.y)) / dpi
+      const loss = 1 - (capacity.width * Math.min(space.height, maxHeight)) / (width * maxHeight)
+      const priority = free ? 0 : (horizontal ? 0 : 20) - (side === preferred ? 100 : 0)
+      const score = distance + loss * 10 + priority
+      if (best && best.score <= score) continue
+      if (drop) {
+        const bounds = position(space, h)
+        const dx = Math.abs(drop.x - bounds.x),
+          dy = Math.abs(drop.y - bounds.y)
+        const edge =
+          side === 'left'
+            ? Math.abs(drop.x + drop.width - bounds.x - bounds.width)
+            : side === 'above'
+              ? Math.abs(drop.y + drop.height - bounds.y - bounds.height)
+              : horizontal
+                ? dx
+                : dy
+        if (edge > px(20) || (horizontal ? dy : dx) > px(64)) continue
+      }
+      best = { side, space, score }
+    }
+  }
+  if (best) return { side: free ? 'free' : best.side, bounds: position(best.space, h) }
+  // If the portrait blocks the only clear space, keep the messages readable.
+  if (saved && portrait) return decisionLayout(screens, chat, undefined, free, height)
+  // Retain a detached panel on very small screens. Windows keeps it above
+  // its owner. A docked request can use the conversation surface instead.
+  if (saved) return { side: 'free', bounds: saved }
+  if (chat || drop) return
   return { side: 'free', bounds: fit({ x: work.x + gap, y: work.y + gap, width, height: h }, work) }
 }
