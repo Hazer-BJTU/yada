@@ -12,8 +12,6 @@ export type ModelInfo = {
   path?: string
 }
 export type EngineStatus = {
-  device: 'cpu' | 'cuda'
-  note: string
   sherpa: string
   onnx: string
 }
@@ -21,38 +19,28 @@ export type EngineInfo = {
   helper: boolean
   ready: boolean
   catalog: ModelInfo[]
+  selection: Record<ModelInfo['kind'], string>
   modelDir: string
   fallback: boolean
   cpu?: string
-  cuda?: string
-  venv?: string
-  profile?: string
   cpuError?: string
-  cudaError?: string
-  envError?: string
   preparing: boolean
   running?: EngineStatus
 }
 export const engineInfo = (options: AsrOptions) => invoke<EngineInfo>('asr_info', { options })
-export function speechIssue(voice: Speech, info: EngineInfo) {
+export function speechIssue(info: EngineInfo) {
   if (!info.helper) return '缺少 asr/yada-asr.exe'
-  if (voice.device === 'cuda') {
-    if (!info.cuda) return info.cudaError || '请指定 Sherpa-ONNX CUDA 运行库目录'
-    if (info.envError) return info.envError
-  }
-  if (voice.device === 'cpu' && voice.asr.cpuDir && !info.cpu)
-    return info.cpuError || '请检查 CPU 运行库目录'
-  if (!info.cpu && !info.cuda) return '请指定 Sherpa-ONNX 运行库目录'
+  if (!info.cpu) return info.cpuError || '请指定 Sherpa-ONNX CPU 运行库目录'
   if (!info.ready) return '请下载或导入所选模型'
 }
 export async function validateSpeech(voice: Speech) {
   if (!voice.enabled) return
-  const issue = speechIssue(voice, await engineInfo(voice.asr))
+  const issue = speechIssue(await engineInfo(voice.asr))
   if (issue) throw Error(issue)
 }
 export function configureSpeech(options: Speech, probe = false) {
   return invoke<EngineStatus | null>('asr_configure', {
-    mode: options.enabled ? options.device : 'off',
+    enabled: options.enabled,
     language: options.language,
     options: options.asr,
     probe,
@@ -134,7 +122,7 @@ export function streamSpeech(
     preview(transcript.preview())
   }
 
-  // Start capture immediately, even during CUDA cold start. Serialize writes
+  // Start capture immediately, even while models load. Serialize writes
   // so the end fence cannot overtake the last (possibly short) PCM frame.
   let tail = configureSpeech(options)
     .then(async () => {

@@ -31,10 +31,9 @@ export const defaults = {
   avoid: true,
   speech: {
     enabled: false,
-    device: 'auto',
     language: 'auto',
     autoSend: true,
-    asr: { stream: '', sense: '', vad: '', modelDir: '', cpuDir: '', cudaDir: '', cudaEnv: '' },
+    asr: { stream: '', sense: '', vad: '', modelDir: '', cpuDir: '' },
   },
 }
 export type Preferences = typeof defaults
@@ -78,7 +77,6 @@ export function parsePreferences(raw: string | null): Preferences {
   // Only a previously enabled Sherpa setup can opt in during migration.
   if (saved.speech?.enabled === undefined) speech.enabled = saved.speech?.mode === 'sherpa'
   if (!Object.hasOwn(languages, speech.language)) speech.language = defaults.speech.language
-  if (speech.device !== 'cpu' && speech.device !== 'cuda') speech.device = 'auto'
   p.speech = speech
   if (!['system', 'light', 'dark'].includes(p.theme)) p.theme = defaults.theme
   if (p.sendKey !== 'ctrl') p.sendKey = defaults.sendKey

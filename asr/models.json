@@ -1,5 +1,21 @@
 [
   {
+    "id": "zipformer-zh-14m-2023-02-23",
+    "kind": "stream",
+    "title": "Zipformer 14M · 中文 · 2023-02-23",
+    "legacy": false,
+    "url": "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-streaming-zipformer-zh-14M-2023-02-23.tar.bz2",
+    "size": 74004050,
+    "sha": "2cbd71b640d9c37d3784f29367333a4577b0398b62e9deeed418170b081cba8b",
+    "prefix": "sherpa-onnx-streaming-zipformer-zh-14M-2023-02-23",
+    "files": [
+      "encoder-epoch-99-avg-1.onnx",
+      "decoder-epoch-99-avg-1.onnx",
+      "joiner-epoch-99-avg-1.onnx",
+      "tokens.txt"
+    ]
+  },
+  {
     "id": "zipformer-bilingual-2023-02-16",
     "kind": "stream",
     "title": "Zipformer Small · 中英 · 2023-02-16",
@@ -16,18 +32,34 @@
     ]
   },
   {
-    "id": "zipformer-zh-14m-2023-02-23",
-    "kind": "stream",
-    "title": "Zipformer 14M · 中文 · 2023-02-23",
+    "id": "qwen3-asr-0-6b-int8-2026-03-25",
+    "kind": "sense",
+    "title": "Qwen3-ASR 0.6B INT8 · 2026-03-25",
     "legacy": false,
-    "url": "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-streaming-zipformer-zh-14M-2023-02-23.tar.bz2",
-    "size": 74004050,
-    "sha": "2cbd71b640d9c37d3784f29367333a4577b0398b62e9deeed418170b081cba8b",
-    "prefix": "sherpa-onnx-streaming-zipformer-zh-14M-2023-02-23",
+    "url": "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-qwen3-asr-0.6B-int8-2026-03-25.tar.bz2",
+    "size": 878702423,
+    "sha": "393f8a14e2f5fb96746aaab342997a40641001fbd5bf9592a080a8329178ee96",
+    "prefix": "sherpa-onnx-qwen3-asr-0.6B-int8-2026-03-25",
     "files": [
-      "encoder-epoch-99-avg-1.onnx",
-      "decoder-epoch-99-avg-1.onnx",
-      "joiner-epoch-99-avg-1.onnx",
+      "conv_frontend.onnx",
+      "encoder.int8.onnx",
+      "decoder.int8.onnx",
+      "tokenizer/merges.txt",
+      "tokenizer/tokenizer_config.json",
+      "tokenizer/vocab.json"
+    ]
+  },
+  {
+    "id": "sensevoice-2025-09-09",
+    "kind": "sense",
+    "title": "SenseVoice INT8 · 2025-09-09",
+    "legacy": false,
+    "url": "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-int8-2025-09-09.tar.bz2",
+    "size": 165783878,
+    "sha": "7305f7905bfcf77fa0b39388a313f3da35c68d971661a65475b56fb2162c8e63",
+    "prefix": "sherpa-onnx-sense-voice-zh-en-ja-ko-yue-int8-2025-09-09",
+    "files": [
+      "model.int8.onnx",
       "tokens.txt"
     ]
   },
@@ -47,20 +79,6 @@
     ]
   },
   {
-    "id": "sensevoice-2025-09-09",
-    "kind": "sense",
-    "title": "SenseVoice INT8 · 2025-09-09",
-    "legacy": false,
-    "url": "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-int8-2025-09-09.tar.bz2",
-    "size": 165783878,
-    "sha": "7305f7905bfcf77fa0b39388a313f3da35c68d971661a65475b56fb2162c8e63",
-    "prefix": "sherpa-onnx-sense-voice-zh-en-ja-ko-yue-int8-2025-09-09",
-    "files": [
-      "model.int8.onnx",
-      "tokens.txt"
-    ]
-  },
-  {
     "id": "sensevoice-fp32-2025-09-09",
     "kind": "sense",
     "title": "SenseVoice FP32 · 2025-09-09",
@@ -75,19 +93,6 @@
     ]
   },
   {
-    "id": "silero-vad",
-    "kind": "vad",
-    "title": "Silero VAD · 标准版",
-    "legacy": true,
-    "url": "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/silero_vad.onnx",
-    "size": 643854,
-    "sha": "9e2449e1087496d8d4caba907f23e0bd3f78d91fa552479bb9c23ac09cbb1fd6",
-    "prefix": "",
-    "files": [
-      "silero_vad.onnx"
-    ]
-  },
-  {
     "id": "silero-vad-v5",
     "kind": "vad",
     "title": "Silero VAD · v5",
@@ -98,6 +103,19 @@
     "prefix": "",
     "files": [
       "silero_vad_v5.onnx"
+    ]
+  },
+  {
+    "id": "silero-vad",
+    "kind": "vad",
+    "title": "Silero VAD · 标准版",
+    "legacy": true,
+    "url": "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/silero_vad.onnx",
+    "size": 643854,
+    "sha": "9e2449e1087496d8d4caba907f23e0bd3f78d91fa552479bb9c23ac09cbb1fd6",
+    "prefix": "",
+    "files": [
+      "silero_vad.onnx"
     ]
   }
 ]

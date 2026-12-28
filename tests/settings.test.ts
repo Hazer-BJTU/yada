@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { defaults, parsePreferences } from '../src/settings.ts'
 
-test('auto-hide is opt-in and a fixed speech device survives a restart', () => {
+test('auto-hide is opt-in and legacy device choices are dropped without disabling dictation', () => {
   assert.equal(parsePreferences(null).hideChatOnRun, false)
   assert.equal(parsePreferences('{"hideChatOnRun":"yes"}').hideChatOnRun, false)
   for (const device of ['cpu', 'cuda', 'auto']) {
@@ -10,7 +10,8 @@ test('auto-hide is opt-in and a fixed speech device survives a restart', () => {
       JSON.stringify({ hideChatOnRun: true, speech: { device, enabled: true } }),
     )
     assert.equal(value.hideChatOnRun, true)
-    assert.equal(value.speech.device, device)
+    assert.equal(value.speech.enabled, true)
+    assert.equal('device' in value.speech, false)
     assert.deepEqual(parsePreferences(JSON.stringify(value)), value)
   }
 })
@@ -40,8 +41,13 @@ test('existing Sherpa users keep their model selection, paths, language and deli
   assert.deepEqual(p.speech, {
     ...defaults.speech,
     enabled: true,
-    asr: saved.speech.asr,
-    device: 'cpu',
+    asr: {
+      stream: 'zip',
+      sense: 'sense',
+      vad: 'vad',
+      modelDir: 'D:/models',
+      cpuDir: 'D:/cpu',
+    },
     language: 'zh',
     autoSend: false,
   })

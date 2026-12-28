@@ -16,9 +16,7 @@ import { languages, type Speech } from './settings'
 
 const stages = { stream: '流式预览', sense: '分段校正', vad: '语音分段' }
 const folders = {
-  cpuDir: 'Sherpa-ONNX · CPU',
-  cudaDir: 'Sherpa-ONNX · CUDA',
-  cudaEnv: 'uv 虚拟环境',
+  cpuDir: 'CPU 运行库',
   modelDir: '模型目录',
 }
 type Folder = keyof typeof folders
@@ -80,7 +78,7 @@ function EngineSettings({ voice, change }: Props) {
       active = false
       clearTimeout(timer)
     }
-  }, [options, voice.device, voice.language, revision])
+  }, [options, voice.language, revision])
   async function install(model: ModelInfo, local: boolean) {
     try {
       const source = local
@@ -126,43 +124,24 @@ function EngineSettings({ voice, change }: Props) {
     }
   }
   const status = result ?? info?.running
-  const issue = info && speechIssue(voice, info)
-  const cpu = voice.device !== 'cuda'
-  const cuda = voice.device !== 'cpu'
-  const directories: Folder[] = ['modelDir']
-  if (cuda) directories.push('cudaDir', 'cudaEnv')
-  if (cpu) directories.push('cpuDir')
-  const hint = { cpuDir: info?.cpu, cudaDir: info?.cuda, cudaEnv: info?.venv, modelDir: info?.modelDir }
+  const issue = info && speechIssue(info)
+  const hint = { cpuDir: info?.cpu, modelDir: info?.modelDir }
   return (
     <div className="speech-settings">
-      <div className="settings-pair">
-        <label>
-          识别语言
-          <select
-            value={voice.language}
-            disabled={busy}
-            onChange={(e) => change({ language: e.target.value })}
-          >
-            {Object.entries(languages).map(([value, label]) => (
-              <option key={value} value={value}>
-                {label}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label>
-          推理设备
-          <select
-            id="speech-device"
-            value={voice.device}
-            disabled={busy}
-            onChange={(e) => change({ device: e.target.value })}
-          >
-            <option value="auto">自动（优先 CUDA）</option>
-            <option value="cuda">NVIDIA GPU (CUDA)</option>
-            <option value="cpu">CPU</option>
-          </select>
-        </label>
+      <div className="asr-model">
+        <label htmlFor="speech-language">识别语言</label>
+        <select
+          id="speech-language"
+          value={voice.language}
+          disabled={busy}
+          onChange={(e) => change({ language: e.target.value })}
+        >
+          {Object.entries(languages).map(([value, label]) => (
+            <option key={value} value={value}>
+              {label}
+            </option>
+          ))}
+        </select>
       </div>
       <div className="row">
         <small className="grow" role="status">
@@ -173,19 +152,9 @@ function EngineSettings({ voice, change }: Props) {
               : info.preparing
                 ? '识别器预热中…'
                 : issue ||
-                  (status ? (
-                    <>
-                      {result ? '测试通过' : '当前运行'} · {status.device === 'cuda' ? 'CUDA' : 'CPU'}
-                      {status.note && (
-                        <>
-                          <br />
-                          {status.note}
-                        </>
-                      )}
-                    </>
-                  ) : (
-                    '运行库和模型已就绪'
-                  ))}
+                  (status
+                    ? (result ? '测试通过' : '当前运行') + ' · CPU'
+                    : '运行库和模型已就绪')}
         </small>
         <button disabled={busy || !info || !!issue || info.preparing} onClick={() => void probe()}>
           测试推理
@@ -193,16 +162,13 @@ function EngineSettings({ voice, change }: Props) {
       </div>
       <details className="asr-dirs">
         <summary>运行环境与目录</summary>
-        <small>
-          选择可信的 Sherpa-ONNX 共享库 lib 目录。{cuda && 'uv 环境请选择含 pyvenv.cfg 的目录。'}
-          留空自动检测。
-        </small>
+        <small>选择可信的 Sherpa-ONNX CPU 共享库 lib 目录，留空自动检测。</small>
         {status && (
           <small>
             Sherpa-ONNX {status.sherpa} · ONNX Runtime {status.onnx}
           </small>
         )}
-        {directories.map((id) => (
+        {(Object.keys(folders) as Folder[]).map((id) => (
           <div key={id}>
             <label htmlFor={'asr-' + id}>{folders[id]}</label>
             <div className="path">
@@ -233,11 +199,7 @@ function EngineSettings({ voice, change }: Props) {
             </div>
           </div>
         ))}
-        {cuda && info?.profile && <small>{info.profile}</small>}
         {info?.fallback && <small>应用目录不可写，已使用本机用户数据目录。</small>}
-        {cpu && info?.cpuError && options.cpuDir && <small>{info.cpuError}</small>}
-        {cuda && info?.cudaError && options.cudaDir && <small>{info.cudaError}</small>}
-        {cuda && info?.envError && <small className="error">{info.envError}</small>}
       </details>
       <div className="row">
         <strong>语音模型</strong>
@@ -250,7 +212,7 @@ function EngineSettings({ voice, change }: Props) {
       {info &&
         (Object.keys(stages) as ModelInfo['kind'][]).map((kind) => {
           const versions = info.catalog.filter((m) => m.kind === kind)
-          const version = options[kind] || versions[0].id
+          const version = options[kind] || info.selection[kind]
           const model = versions.find((m) => m.id === version)
           return (
             <div className="asr-model" key={kind}>
@@ -308,9 +270,7 @@ function EngineSettings({ voice, change }: Props) {
             </div>
           )
         })}
-      <small>
-        三个模型使用同一推理设备，启用听写后常驻。{cuda && '使用 CUDA 时建议选择 SenseVoice FP32。'}
-      </small>
+      <small>启用后模型常驻内存，在本机 CPU 上识别。关闭听写后释放内存。</small>
       <label className="toggle">
         转写完成后直接发送
         <input

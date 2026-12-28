@@ -60,6 +60,28 @@ impl Model {
     }
 }
 
+// Empty IDs in saved settings predate version selection. Prefer an installed
+// version in catalog order, or offer the first one for a new installation.
+pub fn resolve_defaults(paths: &Paths, opts: &mut Options) {
+    for (kind, id) in [
+        ("stream", &mut opts.stream),
+        ("sense", &mut opts.sense),
+        ("vad", &mut opts.vad),
+    ] {
+        if !id.is_empty() {
+            continue;
+        }
+        let mut versions = CATALOG.iter().filter(|m| m.kind == kind);
+        if let Some(model) = versions
+            .clone()
+            .find(|m| m.locate(paths).is_some())
+            .or_else(|| versions.next())
+        {
+            id.clone_from(&model.id);
+        }
+    }
+}
+
 pub fn catalog(paths: &Paths) -> Vec<Value> {
     CATALOG
         .iter()
@@ -76,7 +98,7 @@ pub fn selected(paths: &Paths, opts: &Options) -> Result<[PathBuf; 3], String> {
     let get = |kind: &str, id: &str| {
         let model = CATALOG
             .iter()
-            .find(|m| m.kind == kind && (id.is_empty() || m.id == id))
+            .find(|m| m.kind == kind && m.id == id)
             .ok_or("所选模型版本已不可用")?;
         model
             .locate(paths)
@@ -291,14 +313,46 @@ mod tests {
             assert!(
                 m.size > 0 && m.sha.len() == 64 && m.sha.bytes().all(|b| b.is_ascii_hexdigit())
             );
-            assert!(m.files.iter().all(|file| !file.contains(['/', '\\', ':'])
-                && !file.contains("..")
-                && !file.ends_with(".dll")));
+            assert!(m.files.iter().all(|file| {
+                if file == "LICENSE" {
+                    return true;
+                }
+                let name = file.strip_prefix("tokenizer/").unwrap_or(file);
+                !name.is_empty()
+                    && !name.contains(['/', '\\', ':'])
+                    && !name.contains("..")
+                    && [".onnx", ".txt", ".json"]
+                        .iter()
+                        .any(|ext| name.ends_with(ext))
+            }));
         }
         for kind in ["stream", "sense", "vad"] {
             let items: Vec<_> = CATALOG.iter().filter(|m| m.kind == kind).collect();
-            assert!(items.len() >= 2 && items[0].legacy);
+            assert!(items.len() >= 2 && items.iter().filter(|m| m.legacy).count() == 1);
         }
+    }
+
+    #[test]
+    fn fresh_install_prefers_qwen_but_never_replaces_an_explicit_choice() {
+        let root = tempfile::tempdir().unwrap();
+        let paths = Paths::test(root.path());
+        let mut opts = Options::default();
+        resolve_defaults(&paths, &mut opts);
+        assert_eq!(opts.stream, "zipformer-zh-14m-2023-02-23");
+        assert_eq!(opts.sense, "qwen3-asr-0-6b-int8-2026-03-25");
+        assert_eq!(opts.vad, "silero-vad-v5");
+        let qwen = CATALOG.iter().find(|m| m.id == opts.sense).unwrap();
+        let path = paths.models.join(&qwen.id);
+        fs::create_dir_all(path.join("tokenizer")).unwrap();
+        for file in &qwen.files {
+            fs::write(path.join(file), b"test").unwrap();
+        }
+        assert_eq!(qwen.locate(&paths).as_ref(), Some(&path));
+        opts.sense = "sensevoice-2025-09-09".into();
+        resolve_defaults(&paths, &mut opts);
+        assert_eq!(opts.sense, "sensevoice-2025-09-09");
+        fs::remove_file(path.join("tokenizer/vocab.json")).unwrap();
+        assert!(qwen.locate(&paths).is_none());
     }
 
     #[test]
@@ -316,6 +370,7 @@ mod tests {
                 fs::write(path.join(file), b"old").unwrap()
             }
         }
+        resolve_defaults(&paths, &mut opts);
         let old = selected(&paths, &opts).unwrap();
         let new = CATALOG
             .iter()
@@ -326,6 +381,7 @@ mod tests {
         let dir = paths.models.join(&new.id);
         fs::create_dir_all(&dir).unwrap();
         for file in &new.files {
+            fs::create_dir_all(dir.join(file).parent().unwrap()).unwrap();
             fs::write(dir.join(file), b"new").unwrap()
         }
         assert_eq!(

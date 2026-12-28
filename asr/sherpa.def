@@ -15,6 +15,7 @@ EXPORTS
     SherpaOnnxDecodeOfflineStream
     SherpaOnnxCreateOfflineRecognizer
     SherpaOnnxCreateOfflineStream
+    SherpaOnnxOfflineStreamSetOption
     SherpaOnnxDestroyOnlineStream
     SherpaOnnxDestroyOnlineRecognizer
     SherpaOnnxOnlineStreamAcceptWaveform

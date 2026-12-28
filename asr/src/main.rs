@@ -15,6 +15,7 @@ use std::{
 };
 
 const RATE: i32 = 16_000;
+const QWEN_PROMPT: &str = "如实转写，保留 GitHub、CUDA、DeepSeek 等术语。";
 
 #[derive(Deserialize)]
 #[serde(tag = "op", rename_all = "lowercase")]
@@ -32,7 +33,7 @@ fn emit(event: Value) {
     }
 }
 
-fn online_model(device: &str, dir: &Path) -> OnlineRecognizer {
+fn online_model(provider: &str, dir: &Path) -> OnlineRecognizer {
     let mut config = OnlineRecognizerConfig::default();
     let model = &mut config.model_config;
     model.transducer.encoder = Some(
@@ -51,7 +52,7 @@ fn online_model(device: &str, dir: &Path) -> OnlineRecognizer {
             .into_owned(),
     );
     model.tokens = Some(dir.join("tokens.txt").to_string_lossy().into_owned());
-    model.provider = Some(device.into());
+    model.provider = Some(provider.into());
     model.num_threads = 2;
     config.decoding_method = Some("greedy_search".into());
     let model = OnlineRecognizer::create(&config).expect("Zipformer");
@@ -63,7 +64,7 @@ fn online_model(device: &str, dir: &Path) -> OnlineRecognizer {
     model
 }
 
-fn detector(device: &str, vad: &Path) -> VoiceActivityDetector {
+fn detector(provider: &str, vad: &Path) -> VoiceActivityDetector {
     let config = VadModelConfig {
         silero_vad: SileroVadModelConfig {
             model: Some(vad.to_string_lossy().into_owned()),
@@ -75,7 +76,7 @@ fn detector(device: &str, vad: &Path) -> VoiceActivityDetector {
         },
         sample_rate: RATE,
         num_threads: 1,
-        provider: Some(device.into()),
+        provider: Some(provider.into()),
         ..Default::default()
     };
     let detector = VoiceActivityDetector::create(&config, 30.0).expect("Silero VAD");
@@ -93,41 +94,80 @@ enum Work {
     Finish(String),
 }
 
-fn refiner(device: &str, language: String, dir: &Path) -> SyncSender<Work> {
+fn qwen_language(language: &str) -> Option<&'static str> {
+    match language {
+        "zh" => Some("Chinese"),
+        "en" => Some("English"),
+        "ja" => Some("Japanese"),
+        "ko" => Some("Korean"),
+        _ => None,
+    }
+}
+
+#[test]
+fn qwen_uses_full_language_names_and_keeps_auto_unconstrained() {
+    assert_eq!(qwen_language("auto"), None);
+    assert_eq!(qwen_language("zh"), Some("Chinese"));
+    assert_eq!(qwen_language("en"), Some("English"));
+    assert_eq!(qwen_language("ja"), Some("Japanese"));
+    assert_eq!(qwen_language("ko"), Some("Korean"));
+}
+
+fn refinement_config(provider: &str, language: &str, dir: &Path) -> OfflineRecognizerConfig {
     let mut config = OfflineRecognizerConfig::default();
     let model = &mut config.model_config;
-    let path = dir.join("model.onnx");
-    let path = if path.is_file() {
-        path
+    let path = |file: &str| Some(dir.join(file).to_string_lossy().into_owned());
+    if dir.join("decoder.int8.onnx").is_file() {
+        let qwen = &mut model.qwen3_asr;
+        qwen.conv_frontend = path("conv_frontend.onnx");
+        qwen.encoder = path("encoder.int8.onnx");
+        qwen.decoder = path("decoder.int8.onnx");
+        qwen.tokenizer = path("tokenizer");
+        // Sherpa places hotwords in Qwen's system prompt.
+        qwen.hotwords = Some(QWEN_PROMPT.into());
     } else {
-        dir.join("model.int8.onnx")
-    };
-    model.sense_voice.model = Some(path.to_string_lossy().into_owned());
-    model.sense_voice.language = Some(language);
-    model.sense_voice.use_itn = true;
-    model.tokens = Some(dir.join("tokens.txt").to_string_lossy().into_owned());
-    model.provider = Some(device.into());
+        model.sense_voice.model = path(if dir.join("model.onnx").is_file() {
+            "model.onnx"
+        } else {
+            "model.int8.onnx"
+        });
+        model.sense_voice.language = Some(language.into());
+        model.sense_voice.use_itn = true;
+        model.tokens = path("tokens.txt");
+    }
+    model.provider = Some(provider.into());
     model.num_threads = 4;
     config.decoding_method = Some("greedy_search".into());
-    let recognizer = OfflineRecognizer::create(&config).expect("SenseVoice");
-    // Exercise the correction model before reporting readiness so even
-    // provider failures on the first decode happen during startup.
-    {
+    config
+}
+
+fn refiner(provider: &str, language: &str, dir: &Path) -> SyncSender<Work> {
+    let config = refinement_config(provider, language, dir);
+    let language = config
+        .model_config
+        .qwen3_asr
+        .decoder
+        .as_ref()
+        .and_then(|_| qwen_language(language));
+    let recognizer = OfflineRecognizer::create(&config).expect("offline ASR");
+    let decode = move |audio: &[f32]| {
         let stream = recognizer.create_stream();
-        stream.accept_waveform(RATE, &[0.0; 16000]);
+        if let Some(language) = language {
+            stream.set_option("language", language);
+        }
+        stream.accept_waveform(RATE, audio);
         recognizer.decode(&stream);
-    }
+        stream.get_result().map(|r| r.text).unwrap_or_default()
+    };
+    decode(&[0.0; 16000]);
     // The same FIFO carries the finish fence. The main thread can already
-    // decode the next sentence while SenseVoice refines the previous one.
+    // decode the next sentence while the offline model refines the previous one.
     let (tx, rx) = sync_channel(2);
     thread::spawn(move || {
         for work in rx {
             match work {
                 Work::Speech { id, index, audio } => {
-                    let stream = recognizer.create_stream();
-                    stream.accept_waveform(RATE, &audio);
-                    recognizer.decode(&stream);
-                    let text = stream.get_result().map(|r| r.text).unwrap_or_default();
+                    let text = decode(&audio);
                     emit(json!({"kind":"refined", "id":id, "index":index, "text":text.trim()}));
                 }
                 Work::Finish(id) => emit(json!({"kind":"done", "id":id})),
@@ -202,31 +242,22 @@ impl Recording {
 
 fn main() {
     let mut args = std::env::args_os().skip(1);
-    let device = args.next().unwrap().into_string().unwrap();
-    if !matches!(device.as_str(), "cuda" | "cpu") {
-        emit(json!({"kind":"error", "text":"无效的语音推理设备"}));
-        return;
-    }
     let language = args.next().unwrap().into_string().unwrap();
     let lib = PathBuf::from(args.next().unwrap());
     let stream = PathBuf::from(args.next().unwrap());
-    let sense = PathBuf::from(args.next().unwrap());
+    let refinement = PathBuf::from(args.next().unwrap());
     let vad_file = PathBuf::from(args.next().unwrap());
-    if let Err(text) = runtime::load(&lib, args.map(PathBuf::from), device == "cuda") {
+    let config = PathBuf::from(args.next().unwrap());
+    if let Err(text) = runtime::load(&lib) {
         emit(json!({"kind":"error","text":text}));
         return;
     }
-    let online = online_model(&device, &stream);
-    if device == "cuda" && !runtime::cuda_loaded() {
-        emit(
-            json!({"kind":"error","text":"CUDA Provider 未能加载，请检查驱动及 uv 环境的 CUDA 和 cuDNN 版本"}),
-        );
-        return;
-    }
-    let vad = detector(&device, &vad_file);
-    let queue = refiner(&device, language, &sense);
+    let provider = format!("cpu:{}", config.display());
+    let online = online_model(&provider, &stream);
+    let vad = detector(&provider, &vad_file);
+    let queue = refiner(&provider, &language, &refinement);
     emit(
-        json!({"kind":"ready", "device":device, "sherpa":sherpa_onnx::version(),"onnx":sherpa_onnx::onnxruntime_version()}),
+        json!({"kind":"ready","device":"cpu","sherpa":sherpa_onnx::version(),"onnx":sherpa_onnx::onnxruntime_version()}),
     );
     let mut active: Option<Recording> = None;
     for line in io::stdin().lock().lines().map_while(Result::ok) {

@@ -34,17 +34,9 @@ ZIP 包含 [`character.json`](artwork/default/character.json) 和清单引用的
 
 ## Sherpa-ONNX 本地听写（可选）
 
-听写需要另行安装 Sherpa-ONNX 运行库和模型。流式识别、语音分段和校正共用一个推理设备，启用后常驻。自动模式优先使用 CUDA，启动失败时整体切换到 CPU。指定 CUDA 或 CPU 时固定使用所选后端。使用 CUDA 时推荐 SenseVoice FP32。
+听写在本机 CPU 上运行。启用后模型常驻内存，空闲时线程休眠，关闭听写后释放模型。无需 Python 或显卡运行库。
 
-**不确定时选 CPU**，下载 `win-x64-shared-MD-Release-no-tts-lib` 即可。需要 NVIDIA 加速时，按推理环境中实际安装的 CUDA 运行库选择对应的 GPU 包，两种 GPU 包都需要 cuDNN 9。使用下方默认的 uv 命令时选 **CUDA 13**。
-
-| Sherpa-ONNX 2.0.4 下载 | 自动检测目录 | 目录环境变量 | 验证情况 |
-| --- | --- | --- | --- |
-| [CPU](https://github.com/k2-fsa/sherpa-onnx/releases/download/v2.0.4/sherpa-onnx-v2.0.4-win-x64-shared-MD-Release-no-tts-lib.tar.bz2) | `asr/cpu/lib/` | `YADA_ASR_CPU_DIR` | 已实测 |
-| [CUDA 13 + cuDNN 9](https://github.com/k2-fsa/sherpa-onnx/releases/download/v2.0.4/sherpa-onnx-v2.0.4-cuda-13.x-cudnn-9.x-onnxruntime1.28.2-win-x64-cuda.tar.bz2) | `asr/cuda/lib/` | `YADA_ASR_CUDA_DIR` | 已实测 |
-| [CUDA 12.8 + cuDNN 9](https://github.com/k2-fsa/sherpa-onnx/releases/download/v2.0.4/sherpa-onnx-v2.0.4-cuda-12.x-cudnn-9.x-onnxruntime1.28.2-win-x64-cuda.tar.bz2) | `asr/cuda/lib/` | `YADA_ASR_CUDA_DIR` | 仅验证依赖解析 |
-
-表中三个[官方发行包](https://github.com/k2-fsa/sherpa-onnx/releases/tag/v2.0.4)的 `lib/` 均包含配套的 ONNX Runtime 1.28.2。将整个 `lib/` 放到主程序旁的 `asr/cpu/` 或 `asr/cuda/` 下，或将表中的环境变量设为 `lib/` 的绝对路径。不同包的 DLL 请分目录存放。
+下载 [Sherpa-ONNX 2.0.4 Windows x64 CPU 共享库](https://github.com/k2-fsa/sherpa-onnx/releases/download/v2.0.4/sherpa-onnx-v2.0.4-win-x64-shared-MD-Release-no-tts-lib.tar.bz2)，其中已包含 ONNX Runtime 1.28.2。将解压出的整个 `lib/` 放到主程序旁的 `asr/cpu/` 下，使 `asr/cpu/lib/` 包含 `sherpa-onnx-c-api.dll` 和 `onnxruntime.dll`。也可用 `YADA_ASR_CPU_DIR` 指定 `lib/` 的绝对路径。
 
 <details>
 <summary>如何看懂 Sherpa-ONNX 发行包文件名</summary>
@@ -61,28 +53,12 @@ ZIP 包含 [`character.json`](artwork/default/character.json) 和清单引用的
 | `no-tts` | 省去语音合成，保留语音识别。只做听写时选它即可。 |
 | `-lib` | 仅打包库文件。省略该后缀的完整包还包含命令行工具和头文件。YADA 只用共享库，可跳过 `jni`、`.jar` 和 `.whl`。 |
 
-**CUDA 包采用另一套命名。** 例如 `cuda-13.x-cudnn-9.x-onnxruntime1.28.2-win-x64-cuda` 标明了 CUDA、cuDNN 和配套 ONNX Runtime 的版本。文件名虽省略 `shared`，包内仍有 DLL。按 [ONNX Runtime 的兼容要求](https://onnxruntime.ai/docs/execution-providers/CUDA-ExecutionProvider.html#requirements)，表中的 `cuda-12.x` 包需要 CUDA 12.8 或更高的 12.x 版本。
-
-解压后，`lib/` 中应有 `sherpa-onnx-c-api.dll` 和 `onnxruntime.dll`。CUDA 包还需有 `onnxruntime_providers_shared.dll` 和 `onnxruntime_providers_cuda.dll`。
-
 </details>
-
-### NVIDIA 加速（可选）
-
-CPU 听写无需 Python。使用显卡时，需要兼容的 NVIDIA 驱动。确认 [uv](https://docs.astral.sh/uv/) 可用（`uv --version`）。以下 PowerShell 命令用 uv 管理 Python 和独立的 CUDA 13 环境。
-
-```powershell
-$venv = "$env:LOCALAPPDATA\YADA\envs\cuda13"
-uv python install 3.12 --no-bin --no-registry
-uv venv --managed-python --python 3.12 $venv
-uv pip install --python "$venv\Scripts\python.exe" --only-binary :all: `
-  "cuda-toolkit[cudart,cublas,cufft]==13.0.*" "nvidia-cudnn-cu13>=9.17,<10"
-```
-
-YADA 直接加载环境中的 DLL，无需激活环境或修改系统 `PATH`。自定义环境可用 `YADA_CUDA_ENV` 指向含 `pyvenv.cfg` 的目录。使用 CUDA 12.8 时，将上例的目录名换为 `cuda12`，依赖换为 `cuda-toolkit[cudart,cublas,cufft]==12.8.*` 和 `nvidia-cudnn-cu12>=9.17,<10`。环境检测可显示版本和当前推理设备。
 
 ### 模型权重
 
-Zipformer、SenseVoice 和 Silero VAD 可分别选择版本，由应用按需下载并校验 SHA-256，也可导入[模型清单](asr/models.json)中的原始文件。各版本独立保存在应用旁的 `models/asr/`，不可写时使用当前用户的数据目录。可用 `YADA_ASR_HOME` 自定义位置。升级后仍可使用原有的 `sherpa-v1/` 模型。
+推荐 Zipformer 14M 提供中文流式预览，Silero VAD v5 负责分段，Qwen3-ASR 0.6B INT8 校正中英混说。需要中英双语预览时可选 Zipformer Small。更看重低延迟和内存占用时可用 SenseVoice INT8 校正。
+
+各阶段的模型可独立选择，由应用按需下载并校验 SHA-256，或导入[模型清单](asr/models.json)中的原始文件。模型保存在应用旁的 `models/asr/`，不可写时使用当前用户的数据目录。可用 `YADA_ASR_HOME` 自定义位置。升级后仍可使用原有的 `sherpa-v1/` 模型。
 
 应用图标改绘自 [Simplex 标志](https://github.com/Hazer-BJTU/simplex-cpp/blob/v1.5.3/assets/simplex-logo-v4.svg)（[MIT 许可](src-tauri/icons/LICENSE.txt)）。默认桌宠由 AI 生成。[鲸鱼娘素材及来源](artwork/deepseek-whale/CREDITS.txt) · CC BY-NC-SA 4.0。

@@ -4,7 +4,7 @@ use environment::{Options, Paths};
 
 use serde_json::{Value, json};
 use std::{
-    path::PathBuf,
+    io::Write,
     process::Stdio,
     sync::{Arc, Mutex as SyncMutex},
     time::Duration,
@@ -17,6 +17,11 @@ use tokio::{
     time::timeout,
 };
 
+const CPU_SESSION_OPTIONS: &str = concat!(
+    "SessionConfig.session.intra_op.allow_spinning=0\n",
+    "SessionConfig.session.inter_op.allow_spinning=0\n",
+);
+
 struct Job {
     id: String,
     events: Channel<Value>,
@@ -25,10 +30,8 @@ type Sink = Arc<SyncMutex<Option<Job>>>;
 struct Worker {
     child: Child,
     sink: Sink,
-    device: String,
     request: Request,
-    versions: Value,
-    note: String,
+    status: Value,
 }
 #[derive(Default)]
 pub struct Speech {
@@ -45,19 +48,8 @@ fn main_only(window: &WebviewWindow) -> Result<(), String> {
 
 #[derive(Clone, PartialEq, Eq)]
 struct Request {
-    mode: String,
     language: String,
     options: Options,
-}
-impl Worker {
-    fn status(&self) -> Value {
-        json!({
-            "device": self.device,
-            "note": self.note,
-            "sherpa": self.versions["sherpa"],
-            "onnx": self.versions["onnx"]
-        })
-    }
 }
 
 #[tauri::command]
@@ -68,32 +60,23 @@ pub fn asr_info(
 ) -> Result<Value, String> {
     main_only(&window)?;
     let paths = Paths::new(&window, &options)?;
-    let cpu = paths.libraries(&options, false);
-    let cuda = paths.libraries(&options, true);
-    let venv = paths.environment(&options, cuda.as_deref().ok());
-    let profile = venv
-        .as_ref()
-        .ok()
-        .and_then(|v| v.as_deref())
-        .map(environment::environment_summary);
+    let mut options = options;
+    assets::resolve_defaults(&paths, &mut options);
+    let cpu = paths.libraries(&options);
     let mut lock = speech.worker.try_lock().ok();
     let running = lock
         .as_mut()
         .and_then(|l| l.as_mut())
-        .and_then(|w| matches!(w.child.try_wait(), Ok(None)).then(|| w.status()));
+        .and_then(|w| matches!(w.child.try_wait(), Ok(None)).then(|| w.status.clone()));
     Ok(json!({
         "catalog": assets::catalog(&paths),
+        "selection": {"stream": options.stream, "sense": options.sense, "vad": options.vad},
         "modelDir": paths.models,
         "fallback": paths.fallback,
         "helper": paths.helper().is_file(),
         "ready": assets::selected(&paths,&options).is_ok(),
         "cpu": cpu.as_ref().ok(),
-        "cuda": cuda.as_ref().ok(),
-        "venv": venv.as_ref().ok().and_then(|v| v.as_ref()),
         "cpuError": cpu.err(),
-        "cudaError": cuda.err(),
-        "envError": venv.err(),
-        "profile": profile,
         "preparing": lock.is_none(),
         "running": running
     }))
@@ -112,28 +95,25 @@ fn deliver(sink: &Sink, event: Value) {
     }
 }
 
-async fn launch(
-    paths: &Paths,
-    request: &Request,
-    models: &[PathBuf; 3],
-    lib: PathBuf,
-    cuda: bool,
-    note: String,
-) -> Result<Worker, String> {
-    let device = if cuda { "cuda" } else { "cpu" };
-    let dirs = if cuda {
-        paths.dll_dirs(&request.options, &lib)?
-    } else {
-        Vec::new()
-    };
+async fn start(paths: &Paths, request: &Request) -> Result<Worker, String> {
+    let models = assets::selected(paths, &request.options)?;
+    if !paths.helper().is_file() {
+        return Err("应用目录缺少 asr/yada-asr.exe".into());
+    }
+    let lib = paths.libraries(&request.options)?;
+    // Sherpa reads session options from a file when creating each model.
+    // Keep it only until the worker has finished loading all three.
+    let mut config = tempfile::NamedTempFile::new().map_err(|e| e.to_string())?;
+    config
+        .write_all(CPU_SESSION_OPTIONS.as_bytes())
+        .map_err(|e| e.to_string())?;
+    let config = config.into_temp_path();
     let mut child = Command::new(paths.helper())
-        .arg(device)
         .arg(&request.language)
         .arg(&lib)
         .args(models)
-        .args(dirs)
+        .arg(&config)
         .current_dir(&paths.app)
-        .env("CUDA_MODULE_LOADING", "LAZY")
         .creation_flags(0x08000000)
         .kill_on_drop(true)
         .stdin(Stdio::piped())
@@ -155,16 +135,11 @@ async fn launch(
             .unwrap_or("识别器启动失败")
             .to_owned());
     }
-    if ready["device"] != device {
-        return Err("语音服务返回的推理设备与请求不一致".into());
-    }
     let worker = Worker {
         child,
         sink: Default::default(),
-        device: device.into(),
         request: request.clone(),
-        versions: ready,
-        note,
+        status: ready,
     };
     let sink = worker.sink.clone();
     tauri::async_runtime::spawn(async move {
@@ -182,69 +157,27 @@ async fn launch(
     Ok(worker)
 }
 
-async fn start(paths: &Paths, request: &Request) -> Result<Worker, String> {
-    let opts = &request.options;
-    let models = assets::selected(paths, opts)?;
-    if !paths.helper().is_file() {
-        return Err("应用目录缺少 asr/yada-asr.exe".into());
-    }
-    let gpu = paths.libraries(opts, true);
-    let mut note = String::new();
-    match request.mode.as_str() {
-        "cuda" => return launch(paths, request, &models, gpu?, true, note).await,
-        "auto" => match &gpu {
-            Ok(lib) => {
-                match launch(paths, request, &models, lib.clone(), true, String::new()).await {
-                    Ok(worker) => return Ok(worker),
-                    Err(err) => note = format!("{err}，已改用 CPU"),
-                }
-            }
-            Err(err)
-                if !opts.cuda_dir.is_empty() || std::env::var_os("YADA_ASR_CUDA_DIR").is_some() =>
-            {
-                note = format!("{err}，已改用 CPU");
-            }
-            Err(_) => {}
-        },
-        "cpu" => {}
-        _ => return Err("无效的语音推理设备".into()),
-    }
-    // The CUDA build also supports the CPU execution provider.
-    let lib = paths.libraries(opts, false).or_else(|e| {
-        if opts.cpu_dir.is_empty() && std::env::var_os("YADA_ASR_CPU_DIR").is_none() {
-            gpu.map_err(|_| e)
-        } else {
-            Err(e)
-        }
-    })?;
-    launch(paths, request, &models, lib, false, note).await
-}
-
 #[tauri::command]
 pub async fn asr_configure(
     window: WebviewWindow,
     speech: State<'_, Speech>,
-    mode: String,
+    enabled: bool,
     language: String,
     options: Options,
     probe: Option<bool>,
 ) -> Result<Value, String> {
     main_only(&window)?;
-    if mode == "off" {
+    if !enabled {
         *speech.worker.lock().await = None;
         return Ok(Value::Null);
     }
-    if !matches!(mode.as_str(), "cpu" | "auto" | "cuda")
-        || !matches!(language.as_str(), "auto" | "zh" | "en" | "ko" | "ja")
-    {
+    if !matches!(language.as_str(), "auto" | "zh" | "en" | "ko" | "ja") {
         return Err("无效的语音设置".into());
     }
     let paths = Paths::new(&window, &options)?;
-    let request = Request {
-        mode,
-        language,
-        options,
-    };
+    let mut options = options;
+    assets::resolve_defaults(&paths, &mut options);
+    let request = Request { language, options };
     let mut lock = speech.worker.lock().await;
     let probe = probe.unwrap_or(false);
     if let Some(w) = lock.as_mut() {
@@ -252,22 +185,22 @@ pub async fn asr_configure(
             return Err("请先结束当前听写".into());
         }
         if !probe && w.request == request && matches!(w.child.try_wait(), Ok(None)) {
-            return Ok(w.status());
+            return Ok(w.status.clone());
         }
     }
-    // Keep at most one CUDA context. A trial using unsaved settings must
+    // Keep only one set of models in memory. A trial using unsaved settings must
     // restore the previously active configuration, including after failure.
     let previous = lock.take().map(|w| w.request);
     let result = start(&paths, &request).await;
     if probe && (previous.as_ref() != Some(&request) || result.is_err()) {
-        let report = result.map(|worker| worker.status());
+        let report = result.map(|worker| worker.status);
         if let Some(old) = previous {
             *lock = Some(start(&Paths::new(&window, &old.options)?, &old).await?);
         }
         return report;
     }
     let worker = result?;
-    let status = worker.status();
+    let status = worker.status.clone();
     *lock = Some(worker);
     Ok(status)
 }
@@ -332,4 +265,23 @@ pub async fn asr_input(
         }
     }
     write(worker, json!({"op":op,"id":id,"data":data})).await
+}
+
+#[cfg(test)]
+#[tokio::test]
+#[ignore = "requires YADA_ASR_HOME, YADA_ASR_CPU_DIR and a staged release helper"]
+async fn staged_cpu_helper_loads_the_selected_models() {
+    let mut paths =
+        Paths::test(&std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("target/release"));
+    paths.models = std::env::var_os("YADA_ASR_HOME").unwrap().into();
+    let mut options = Options::default();
+    assets::resolve_defaults(&paths, &mut options);
+    let request = Request {
+        language: "auto".into(),
+        options,
+    };
+    let mut worker = start(&paths, &request).await.unwrap();
+    assert_eq!(worker.status["device"], "cpu");
+    assert!(worker.status["onnx"].is_string());
+    worker.child.kill().await.unwrap();
 }
