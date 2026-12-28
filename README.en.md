@@ -19,12 +19,18 @@ YADA is a Windows desktop assistant for a local [Simplex](https://github.com/Haz
 
 Download the Windows x64 edition from [GitHub Releases](https://github.com/Hazer-BJTU/yada/releases). Choose the `-setup.exe` installer or extract the entire portable `.zip` and run the app. Keep the `asr/` folder beside the executable.
 
-The default edition includes the original companion and the whale companion. Files marked `no-third-party-characters` include only the original companion. Both editions support custom artwork.
+The default edition includes the original companion and the whale companion. Files marked `no-third-party-characters` include only the original companion. Both editions accept individual PNG and WebP files and ZIP character packs.
 
 - YADA requires the [Microsoft Edge WebView2 Runtime](https://developer.microsoft.com/en-us/microsoft-edge/webview2/#download) and the [Visual C++ v14 x64 Redistributable](https://aka.ms/vc14/vc_redist.x64.exe). The installer downloads WebView2 if it is missing.
 - Install the [Simplex Hub and Worker](https://github.com/Hazer-BJTU/simplex-cpp/blob/v1.5.3/docs/getting-started/installation.md#windows) separately (tested with 1.5.3). The Hub requires x64 Node.js 22.18 or later. Follow the [Hub guide](https://github.com/Hazer-BJTU/simplex-cpp/blob/v1.5.3/docs/deployment/hub.md) to configure the model and credentials.
 
 By default, YADA checks `127.0.0.1:8800` and connects to an existing Hub or starts one in the background if the port is free. Enter the panel token when connecting if `panel.token` is set. Windows encrypts saved environment variables for the current user. YADA passes them only to a Hub it starts, and workers and child processes may inherit them. Restart the managed Hub to apply changes.
+
+## Character packs
+
+A ZIP pack contains [`character.json`](artwork/default/character.json) and its images. The limit is 32 MiB per pack and 4 MiB per image, with a maximum side length of 4096 pixels. Each style needs only `poses.idle`, for example `"idle": "idle.png"`. Importing a pack with the same `id` updates its local copy.
+
+The optional `credits` object has four plain-text fields named `author`, `source`, `license` and `notice`. A full statement can accompany the manifest as `CREDITS.txt`. See the [whale character pack](artwork/deepseek-whale).
 
 ## Local dictation with Sherpa-ONNX (optional)
 

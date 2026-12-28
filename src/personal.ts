@@ -1,23 +1,45 @@
-import { useEffect, useState } from 'react'
-import type { Pose } from './activity'
+import { character, type Character } from '../artwork/pack.ts'
 
-export type Pictures = Partial<Record<Pose, string>>
-function pictureRequest<T>(
-  mode: 'readonly' | 'readwrite',
-  request: (store: IDBObjectStore) => IDBRequest<T>,
-) {
-  return new Promise<T>((resolve, reject) => {
+// The original single-picture set lives at the same key. Convert it in
+// memory and only persist the library when the user applies a change.
+export function localCharacters(entry?: {
+  packs?: Character[]
+  pictures?: Record<string, string>
+}): Character[] {
+  if (Array.isArray(entry?.packs)) return entry.packs
+  if (!entry?.pictures?.idle) return []
+  const poses = Object.fromEntries(Object.keys(entry.pictures).map((key) => [key, key]))
+  const pack = character(
+    {
+      version: 1,
+      id: 'personal',
+      name: '本机形象',
+      styles: { original: { name: '原图', poses } },
+    },
+    new Map(Object.entries(entry.pictures)),
+  )
+  return [pack]
+}
+
+export function library(packs?: Character[]) {
+  return new Promise<Character[]>((resolve, reject) => {
     const open = indexedDB.open('companion-pictures', 1)
     open.onupgradeneeded = () => open.result.createObjectStore('art')
-    open.onerror = () => reject(Error('无法打开本机图片库'))
+    open.onerror = () => reject(Error('无法打开本机形象库'))
     open.onsuccess = () => {
       const db = open.result
       try {
-        const tx = db.transaction('art', mode)
-        const pending = request(tx.objectStore('art'))
-        tx.oncomplete = () => resolve(pending.result)
-        tx.onabort = () =>
-          reject(Error(mode === 'readonly' ? '图片读取失败' : '图片保存失败，请检查磁盘空间'))
+        const tx = db.transaction('art', packs ? 'readwrite' : 'readonly')
+        const store = tx.objectStore('art')
+        const request = packs ? store.put({ packs }, 'current') : store.get('current')
+        tx.oncomplete = () => {
+          try {
+            resolve(packs ?? localCharacters(request.result))
+          } catch (e) {
+            reject(e)
+          }
+        }
+        tx.onabort = () => reject(Error(packs ? '形象保存失败，请检查磁盘空间' : '读取本机形象失败'))
       } catch (e) {
         reject(e)
       } finally {
@@ -25,54 +47,4 @@ function pictureRequest<T>(
       }
     }
   })
-}
-async function readSet(version: string): Promise<Pictures> {
-  const entry = await pictureRequest('readonly', (store) => store.get('current'))
-  return entry?.version === version ? entry.pictures : {}
-}
-export async function saveSet(version: string, pictures: Pictures) {
-  await pictureRequest('readwrite', (store) => store.put({ version, pictures }, 'current'))
-}
-
-export function usePictures(version: string) {
-  const [data, set] = useState<Pictures>({})
-  useEffect(() => {
-    let active = true
-    if (version)
-      readSet(version)
-        .then((v) => {
-          if (active) set(v)
-        })
-        .catch(() => {
-          if (active) set({})
-        })
-    else set({})
-    return () => {
-      active = false
-    }
-  }, [version])
-  return data
-}
-export function imageFor(pictures: Pictures, pose: Pose) {
-  return pictures[pose] ?? (pose === 'working' ? pictures.thinking : undefined) ?? pictures.idle
-}
-export async function importPicture(file: File) {
-  if (!['image/png', 'image/webp'].includes(file.type) || file.size > 4 * 1024 * 1024)
-    throw Error('请选择 4 MiB 以内的 PNG 或 WebP')
-  const src = await new Promise<string>((ok, fail) => {
-    const reader = new FileReader()
-    reader.onload = () => ok(String(reader.result))
-    reader.onerror = () => fail(Error('无法读取图片'))
-    reader.readAsDataURL(file)
-  })
-  const image = new Image()
-  image.src = src
-  await image.decode()
-  if (
-    !image.naturalWidth ||
-    !image.naturalHeight ||
-    Math.max(image.naturalWidth, image.naturalHeight) > 4096
-  )
-    throw Error('图片边长不能超过 4096 像素')
-  return src
 }

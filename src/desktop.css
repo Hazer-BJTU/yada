@@ -212,19 +212,7 @@ header {
   background: #1f252d;
 }
 [data-mode='dark']
-  :is(
-    .appearance,
-    .modal,
-    .composer,
-    .inspector,
-    .port,
-    button,
-    input,
-    select,
-    textarea,
-    .art-options button,
-    .art-styles button
-  ) {
+  :is(.appearance, .modal, .composer, .inspector, .port, button, input, select, textarea) {
   background: #20262f;
   border-color: #414a59;
   color: #e4e9f2;
@@ -245,9 +233,6 @@ header {
   background: #354152;
   color: #f6f8fd;
 }
-[data-mode='dark'] .art-options button[aria-pressed='true'] {
-  border-color: #cddcf2;
-}
 [data-mode='dark'] :is(.error, .notice.error) {
   background: #42282c;
   color: #ffb5b5;
@@ -255,20 +240,7 @@ header {
 [data-mode='dark'] input[role='switch']:checked {
   background: #4276b7;
 }
-.personal {
-  display: grid;
-  justify-items: center;
-  gap: 10px;
-  padding: 12px;
-  background: var(--wash);
-  border-radius: 9px;
-  margin-bottom: 12px;
-}
-.personal .portrait {
-  height: 155px;
-}
-[data-mode='dark'] .intro,
-[data-mode='dark'] .art-options button {
+[data-mode='dark'] .intro {
   background: #2a323e;
 }
 [data-mode='dark'] select option {
@@ -285,10 +257,6 @@ header {
 [data-mode='dark'] .composer textarea {
   border-color: transparent;
   background: transparent;
-}
-[data-mode='dark'] .art-styles button[aria-pressed='true'] {
-  color: white;
-  background: #414a59;
 }
 [data-mode='dark'] .manager .remove:enabled {
   color: #ffa3a4;

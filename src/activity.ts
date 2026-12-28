@@ -3,16 +3,8 @@ import { enqueueAction, enqueueResponse, settled, type Cue, type BubbleOptions }
 
 export const idlePoses = ['idle', 'smile', 'hair'] as const
 export type IdlePose = (typeof idlePoses)[number]
-export const poseLabels = {
-  idle: '自然站立',
-  smile: '闭眼微笑',
-  hair: '整理头发',
-  thinking: '思考中',
-  working: '执行中',
-  waiting: '等待确认',
-  done: '已完成',
-}
-export type Pose = keyof typeof poseLabels
+export const poseNames = [...idlePoses, 'thinking', 'working', 'waiting', 'done'] as const
+export type Pose = (typeof poseNames)[number]
 
 export function nextIdle(current: IdlePose, random = Math.random): IdlePose {
   const other = idlePoses.filter((p) => p !== current)

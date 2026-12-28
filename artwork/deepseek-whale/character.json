@@ -1,0 +1,39 @@
+{
+  "version": 1,
+  "id": "deepseek-whale",
+  "name": "DeepSeek 鲸鱼娘",
+  "credits": {
+    "author": "上善无形（原设） · ZipZipPipe（二次设计）",
+    "source": "https://www.bilibili.com/video/BV1tE9XBbErS/?t=5",
+    "license": "CC BY-NC-SA 4.0",
+    "notice": "非官方同人形象，AI 改绘。"
+  },
+  "styles": {
+    "chibi": {
+      "name": "Q 版",
+      "aspect": 0.7,
+      "poses": {
+        "idle": { "file": "chibi.png", "bounds": [604, 14, 1244] },
+        "smile": { "file": "chibi-poses.png", "bounds": [283, 3, 491] },
+        "hair": { "file": "chibi-poses.png", "bounds": [764, 3, 491] },
+        "thinking": { "file": "chibi-poses.png", "bounds": [1213, 5, 491] },
+        "working": { "file": "chibi-poses.png", "bounds": [283, 516, 1004], "mirror": true },
+        "waiting": { "file": "chibi-poses.png", "bounds": [765, 518, 1004] },
+        "done": { "file": "chibi-poses.png", "bounds": [1213, 515, 1004] }
+      }
+    },
+    "anime": {
+      "name": "动漫立绘",
+      "aspect": 0.6,
+      "poses": {
+        "idle": { "file": "anime.png", "bounds": [483, 9, 1527] },
+        "smile": { "file": "anime-poses.png", "bounds": [241, 3, 614] },
+        "hair": { "file": "anime-poses.png", "bounds": [628, 3, 614] },
+        "thinking": { "file": "anime-poses.png", "bounds": [1029, 2, 614] },
+        "working": { "file": "anime-poses.png", "bounds": [237, 632, 1242], "mirror": true },
+        "waiting": { "file": "anime-poses.png", "bounds": [634, 630, 1243] },
+        "done": { "file": "anime-poses.png", "bounds": [1031, 630, 1242] }
+      }
+    }
+  }
+}

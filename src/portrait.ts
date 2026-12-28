@@ -1,8 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { invoke } from '@tauri-apps/api/core'
 import { availableMonitors, currentMonitor, getCurrentWindow } from '@tauri-apps/api/window'
-import { frameFor, type Style } from '../artwork/frame'
-import { portraits } from '@artwork'
+import type { Frame, Source } from '../artwork/pack'
 import {
   activityLabels,
   idleDelay,
@@ -12,7 +11,6 @@ import {
   type Status,
   type Pose,
 } from './activity'
-import { imageFor, usePictures } from './personal'
 import { useAppearance } from './Companion'
 import {
   portraitLayout,
@@ -24,7 +22,6 @@ import {
 import type { Preferences } from './settings'
 
 const win = getCurrentWindow()
-type Portrait = (typeof portraits)[number]
 const icons = [
   'M3 4H21V17H10L5 21V17H3Z',
   'M3 7H9M15 7H21M3 17H13M19 17H21M9 7a3 3 0 1 0 6 0a3 3 0 1 0-6 0M13 17a3 3 0 1 0 6 0a3 3 0 1 0-6 0',
@@ -32,18 +29,20 @@ const icons = [
   'M5 5L19 19M5 19L19 5',
 ].map((path) => new Path2D(path))
 
-function load(src: string) {
+async function load(src: Source) {
   const image = new Image()
-  image.src = src
-  return image.decode().then(() => image)
+  image.src = typeof src === 'string' ? src : URL.createObjectURL(src)
+  try {
+    await image.decode()
+    return image
+  } finally {
+    if (typeof src !== 'string') URL.revokeObjectURL(image.src)
+  }
 }
 
 function draw(
   image: HTMLImageElement,
-  portrait: Portrait,
-  style: Style,
-  custom: boolean,
-  pose: Pose,
+  frame: Frame,
   placement: ReturnType<typeof portraitLayout>,
   label: string,
   dark: boolean,
@@ -61,14 +60,14 @@ function draw(
   const body = height - bar - Math.round(4 * dpi)
   ctx.save()
   ctx.translate(width / 2, bar)
-  if (!custom && pose === 'working' && faceRight) ctx.scale(-1, 1)
-  if (custom) {
+  if (frame.mirror && faceRight) ctx.scale(-1, 1)
+  if (!frame.crop) {
     const scale = Math.min(body / image.naturalHeight, width / image.naturalWidth)
     const w = image.naturalWidth * scale,
       h = image.naturalHeight * scale
     ctx.drawImage(image, -w / 2, body - h, w, h)
   } else {
-    const crop = frameFor(portrait.layout[style], pose)
+    const crop = frame.crop
     const w = (body * crop.width) / crop.height
     ctx.drawImage(image, crop.left, crop.top, crop.width, crop.height, -w / 2, 0, w, body)
   }
@@ -120,8 +119,7 @@ export function usePortrait(
   onError: (message: string) => void,
   attention = 0,
 ) {
-  const { portrait, style, shuffle, floating, personal, version } = useAppearance()
-  const pictures = usePictures(personal ? version : '')
+  const { style, shuffle, floating } = useAppearance()
   const [idle, setIdle] = useState<IdlePose>('idle')
   const [move, relocate] = useState(0)
   const [position, placed] = useState<PortraitPosition & { pose: Pose }>()
@@ -130,9 +128,8 @@ export function usePortrait(
   const { scale, resetPositions } = prefs
   const visible = floating && !avoid
   const target = poseFor(status, idle)
-  const art = personal && imageFor(pictures, target)
-  const original = target === 'idle' ? portrait[style] : portrait.poses[style]
-  const cache = useRef(new Map<string, Promise<HTMLImageElement>>())
+  const frame = style.poses[target]
+  const cache = useRef(new Map<Source, Promise<HTMLImageElement>>())
   const queue = useRef(Promise.resolve())
   useEffect(() => {
     const media = matchMedia('(prefers-color-scheme:dark)')
@@ -154,13 +151,15 @@ export function usePortrait(
   }, [resetPositions])
   useEffect(() => {
     cache.current.clear()
-    if (!visible || personal) return
-    for (const src of [portrait[style], portrait.poses[style]]) {
+    if (!visible) return
+    for (const src of new Set(Object.values(style.poses).map((p) => p.src))) {
       const image = load(src)
       cache.current.set(src, image)
-      void image.catch(() => cache.current.delete(src))
+      void image.catch(() => {
+        if (cache.current.get(src) === image) cache.current.delete(src)
+      })
     }
-  }, [portrait, style, version, personal, visible])
+  }, [style, visible])
   useEffect(() => {
     if (!visible || status !== 'idle' || !shuffle) return
     const timeout = window.setTimeout(() => setIdle(nextIdle(idle)), idleDelay(idle))
@@ -180,7 +179,7 @@ export function usePortrait(
         placed(undefined)
         return invoke<void>('hide_portrait')
       }
-      const src = art || original
+      const src = frame.src
       if (!cache.current.has(src)) cache.current.set(src, load(src))
       const [image, screens, monitor] = await Promise.all([
         cache.current.get(src)!,
@@ -198,7 +197,7 @@ export function usePortrait(
               ? String(attention)
               : '待处理 · ' + attention
             : activityLabels[status] + (pending ? ' · 待合入 ' + pending : '')
-      const { pixels, metrics } = draw(image, portrait, style, !!art, target, layout, label, dark)
+      const { pixels, metrics } = draw(image, frame, layout, label, dark)
       const head = portraitHead(layout, pixels, metrics.bar)
       await invoke('paint_portrait', pixels, {
         headers: { 'x-portrait': JSON.stringify({ ...metrics, attention: !!attention }) },
@@ -233,11 +232,8 @@ export function usePortrait(
     attention,
     prefs.decisionReminder,
     prefs.bubbleMode,
-    portrait,
-    style,
+    frame,
     target,
-    original,
-    art,
     onError,
   ])
   function shufflePose() {

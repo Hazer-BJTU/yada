@@ -1,0 +1,36 @@
+{
+  "version": 1,
+  "id": "default",
+  "name": "默认形象",
+  "credits": {
+    "notice": "AI 生成"
+  },
+  "styles": {
+    "chibi": {
+      "name": "Q 版",
+      "aspect": 0.7,
+      "poses": {
+        "idle": { "file": "chibi.png", "bounds": [601, 11, 1249] },
+        "smile": { "file": "chibi-poses.png", "bounds": [244, 13, 591] },
+        "hair": { "file": "chibi-poses.png", "bounds": [631, 12, 591] },
+        "thinking": { "file": "chibi-poses.png", "bounds": [1014, 11, 591] },
+        "working": { "file": "chibi-poses.png", "bounds": [244, 646, 1233], "mirror": true },
+        "waiting": { "file": "chibi-poses.png", "bounds": [631, 645, 1233] },
+        "done": { "file": "chibi-poses.png", "bounds": [1018, 646, 1234] }
+      }
+    },
+    "anime": {
+      "name": "动漫立绘",
+      "aspect": 0.6,
+      "poses": {
+        "idle": { "file": "anime.png", "bounds": [468, 14, 1533] },
+        "smile": { "file": "anime-poses.png", "bounds": [219, 9, 616] },
+        "hair": { "file": "anime-poses.png", "bounds": [623, 9, 616] },
+        "thinking": { "file": "anime-poses.png", "bounds": [1026, 8, 616] },
+        "working": { "file": "anime-poses.png", "bounds": [219, 637, 1244], "mirror": true },
+        "waiting": { "file": "anime-poses.png", "bounds": [623, 635, 1244] },
+        "done": { "file": "anime-poses.png", "bounds": [1032, 636, 1244] }
+      }
+    }
+  }
+}

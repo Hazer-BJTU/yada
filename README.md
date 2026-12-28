@@ -19,12 +19,18 @@ YADA 是连接本机 [Simplex](https://github.com/Hazer-BJTU/simplex-cpp) 的 Wi
 
 从 [GitHub Releases](https://github.com/Hazer-BJTU/yada/releases) 下载 Windows x64 版。选 `-setup.exe` 安装，或将 `.zip` 完整解压后运行主程序，保留同目录的 `asr/` 文件夹。
 
-默认版包含原创角色和鲸鱼娘。只想保留原创角色时，选择文件名含 `no-third-party-characters` 的版本。两版都支持导入自己的立绘。
+默认版包含原创角色和鲸鱼娘。只想保留原创角色时，选择文件名含 `no-third-party-characters` 的版本。两版都支持单张 PNG、WebP 和 ZIP 角色包。
 
 - 运行 YADA 需要 [Microsoft Edge WebView2 运行时](https://developer.microsoft.com/zh-cn/microsoft-edge/webview2/#download)和 [Visual C++ v14 x64 运行库](https://aka.ms/vc14/vc_redist.x64.exe)。安装版会在缺少 WebView2 时联网安装。
 - 请另行安装 [Simplex Hub 和 Worker](https://github.com/Hazer-BJTU/simplex-cpp/blob/v1.5.3/docs/getting-started/installation.md#windows)（已验证 1.5.3）。Hub 需要 x64 Node.js 22.18 或更高版本。按[上游说明](https://github.com/Hazer-BJTU/simplex-cpp/blob/v1.5.3/docs/deployment/hub.md)配置模型和凭据。
 
 YADA 默认检测 `127.0.0.1:8800`，复用已有 Hub，端口空闲时自动在后台启动本机 Hub。启用了 `panel.token` 的 Hub 需要连接时输入令牌。运行环境中的变量由 Windows 当前用户加密保存，只在 YADA 启动托管 Hub 时注入，Worker 和子进程也可能继承。修改变量后需重启托管 Hub。
+
+## 角色包
+
+ZIP 包含 [`character.json`](artwork/default/character.json) 和清单引用的图片，整包最大 32 MiB，单张最大 4 MiB、边长不超过 4096 像素。每种画风只需提供 `poses.idle`，例如 `"idle": "idle.png"`。导入相同 `id` 的角色包可更新本机角色。
+
+清单的 `credits` 可填写 `author`、`source`、`license`、`notice` 四个纯文本字段。完整声明可随包放在清单同目录的 `CREDITS.txt`。参见[鲸鱼娘角色包](artwork/deepseek-whale)。
 
 ## Sherpa-ONNX 本地听写（可选）
 

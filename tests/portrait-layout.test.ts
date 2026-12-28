@@ -2,9 +2,7 @@ import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import { test } from 'node:test'
 import { PNG } from 'pngjs'
-import { frameFor } from '../artwork/frame.ts'
-import { layout as standard } from '../artwork/default/layout.ts'
-import { layout as whale } from '../artwork/deepseek-whale/layout.ts'
+import { character } from '../artwork/pack.ts'
 
 const poses = ['smile', 'hair', 'thinking', 'working', 'waiting', 'done'] as const
 
@@ -35,13 +33,15 @@ function silhouette(image: PNG, column: number, row: number, standalone: boolean
   return { left, right, top, bottom, feetX: (footLeft + footRight) / 2 }
 }
 
-for (const [name, layouts] of [
-  ['default', standard],
-  ['deepseek-whale', whale],
-] as const) {
+for (const name of ['default', 'deepseek-whale']) {
+  const files = ['anime.png', 'anime-poses.png', 'chibi.png', 'chibi-poses.png']
+  const pack = character(
+    JSON.parse(await readFile('artwork/' + name + '/character.json', 'utf8')),
+    new Map(files.map((file) => [file, file])),
+  )
   for (const style of ['anime', 'chibi'] as const) {
     test(`${name} ${style} keeps all seven poses aligned and isolated`, async () => {
-      const layout = layouts[style]
+      const variant = pack.styles.find((v) => v.id === style)!
       const read = async (suffix: string) =>
         PNG.sync.read(await readFile(`artwork/${name}/${style}${suffix}.png`))
       const [idle, sheet] = await Promise.all([read(''), read('-poses')])
@@ -49,9 +49,11 @@ for (const [name, layouts] of [
       assert.equal(sheet.height % 2, 0)
       const cells = poses.map((_, i) => silhouette(sheet, i % 3, Math.floor(i / 3), false))
       for (const pose of ['idle', ...poses] as const) {
-        const frame = frameFor(layout, pose)
+        const entry = variant.poses[pose]
+        const frame = entry.crop!
         const figure = pose === 'idle' ? silhouette(idle, 0, 0, true) : cells[poses.indexOf(pose)]
-        assert.equal(frame.sourceHeight, pose === 'idle' ? idle.height : sheet.height)
+        assert.equal(entry.src, style + (pose === 'idle' ? '.png' : '-poses.png'))
+        assert.equal(entry.mirror, pose === 'working')
         assert.ok(figure.left >= frame.left && figure.right < frame.left + frame.width, pose)
         assert.ok(Math.abs((figure.top - frame.top) / frame.height - 0.01) < 0.003, pose)
         assert.ok(Math.abs((figure.bottom + 1 - frame.top) / frame.height - 0.99) < 0.003, pose)

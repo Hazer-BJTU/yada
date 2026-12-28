@@ -1,85 +1,66 @@
-import { createContext, useContext, useLayoutEffect, useRef, useState } from 'react'
-import type { ReactNode } from 'react'
-import { Check, Image, X } from 'lucide-react'
+import {
+  createContext,
+  useContext,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ReactNode,
+} from 'react'
+import { Image, Trash2, Upload, X } from 'lucide-react'
 import { portraits } from '@artwork'
-import { frameFor } from '../artwork/frame'
-import type { Style } from '../artwork/frame'
-import { imageFor, importPicture, usePictures, saveSet } from './personal'
-import type { Pictures } from './personal'
-import { poseLabels } from './activity'
-import type { Pose } from './activity'
+import { creditLabels, type Character } from '../artwork/pack'
+import { library } from './personal'
 
-type Portrait = (typeof portraits)[number]
-type Preference = {
-  portrait: Portrait
-  style: Style
-  floating: boolean
-  shuffle: boolean
-  personal: boolean
-  version: string
-}
-const styleLabels = { chibi: 'Q 版', anime: '动漫立绘' } as const
+type Selection = { id: string; style: string; floating: boolean; shuffle: boolean }
 const key = 'companion.appearance.v1'
-const initial: Preference = {
-  portrait: portraits[0],
-  style: 'chibi',
-  floating: true,
-  shuffle: true,
-  personal: false,
-  version: '',
-}
+const initial: Selection = { id: portraits[0].id, style: 'chibi', floating: true, shuffle: true }
 
-function readPreference(): Preference {
+function readPreference(): Selection {
   try {
     const value = JSON.parse(localStorage.getItem(key) || 'null')
     return {
-      portrait: portraits.find((p) => p.id === value?.id) ?? initial.portrait,
-      style: value?.style === 'anime' ? 'anime' : 'chibi',
+      id: value?.personal ? 'personal' : (value?.id ?? initial.id),
+      style: value?.style ?? initial.style,
       floating: value?.floating !== false,
       shuffle: value?.shuffle !== false,
-      personal: value?.personal === true,
-      version: typeof value?.version === 'string' ? value.version : '',
     }
   } catch {
     return initial
   }
 }
 
-const Appearance = createContext({ ...initial, open: () => {}, setFloating: (_visible: boolean) => {} })
-export const useAppearance = () => useContext(Appearance)
-
-function PoseArtwork({ portrait, style, pose }: { portrait: Portrait; style: Style; pose: Pose }) {
-  const frame = frameFor(portrait.layout[style], pose)
-  const src = pose === 'idle' ? portrait[style] : portrait.poses[style]
-  const crop = {
-    left: (-100 * frame.left) / frame.width + '%',
-    top: (-100 * frame.top) / frame.height + '%',
-    height: (100 * frame.sourceHeight) / frame.height + '%',
-  }
-  return (
-    <span className="pose" data-pose={pose}>
-      <span className="pose-cutout" style={{ aspectRatio: frame.width / frame.height }}>
-        <img draggable={false} alt="" src={src} style={crop} />
-      </span>
-    </span>
-  )
+function selected(packs: Character[], choice: Selection) {
+  const portrait = packs.find((p) => p.id === choice.id) ?? portraits[0]
+  const style = portrait.styles.find((s) => s.id === choice.style) ?? portrait.styles[0]
+  return { portrait, style }
 }
 
+const Appearance = createContext({
+  ...selected(portraits, initial),
+  floating: true,
+  shuffle: true,
+  open: () => {},
+  setFloating: (_visible: boolean) => {},
+})
+export const useAppearance = () => useContext(Appearance)
+
 export function Companion() {
-  const { portrait, style, personal, version } = useContext(Appearance)
-  const pictures = usePictures(personal ? version : '')
-  return (
-    <img
-      className="portrait"
-      src={pictures.idle || portrait[style]}
-      alt={personal ? '本机形象' : portrait.name}
-      draggable={false}
-    />
-  )
+  const { portrait, style } = useAppearance()
+  const ref = useRef<HTMLImageElement>(null)
+  const src = style.poses.idle.src
+  useLayoutEffect(() => {
+    const url = typeof src === 'string' ? src : URL.createObjectURL(src)
+    ref.current!.src = url
+    return () => {
+      if (typeof src !== 'string') URL.revokeObjectURL(url)
+    }
+  }, [src])
+  return <img ref={ref} className="portrait" alt={portrait.name} draggable={false} />
 }
 
 export function AppearanceButton({ label = false }: { label?: boolean }) {
-  const { open } = useContext(Appearance)
+  const { open } = useAppearance()
   return (
     <button
       type="button"
@@ -94,210 +75,268 @@ export function AppearanceButton({ label = false }: { label?: boolean }) {
   )
 }
 
-export function AppearanceProvider({ children }: { children: ReactNode }) {
-  const [current, setCurrent] = useState(readPreference)
-  const [draft, setDraft] = useState<Preference | null>(null)
-  const [preview, setPreview] = useState<Pose>('idle')
-  const pictures = usePictures(current.version)
-  const [pending, setPending] = useState<Pictures>()
-  const [issue, error] = useState('')
-  const art = pending ?? pictures
+function Credits({ pack }: { pack: Character }) {
+  const fields = (Object.keys(creditLabels) as (keyof typeof creditLabels)[]).filter(
+    (k) => pack.credits[k],
+  )
+  return (
+    <details className="character-credits">
+      <summary>查看版权与声明</summary>
+      <div className="art-notes" tabIndex={0}>
+        {fields.map((k) => (
+          <div key={k}>
+            <strong>{creditLabels[k]}</strong>
+            {pack.credits[k]}
+          </div>
+        ))}
+        {pack.details && <div>{pack.details}</div>}
+        {!fields.length && !pack.details && '此角色包未提供版权信息。'}
+      </div>
+    </details>
+  )
+}
+
+type Library = { choice: Selection; packs: Character[] }
+function Picker({
+  current,
+  issue,
+  apply,
+  close,
+}: {
+  current: Library
+  issue: string
+  apply: (next: Library) => void
+  close: () => void
+}) {
+  const [choice, setChoice] = useState(current.choice)
+  const [packs, setPacks] = useState(current.packs)
+  const [busy, setBusy] = useState(false)
+  const [error, fail] = useState('')
+  const [notice, inform] = useState('')
   const input = useRef<HTMLInputElement>(null)
   const dialog = useRef<HTMLDialogElement>(null)
-  const visible = draft !== null
+  const { portrait, style } = selected([...portraits, ...packs], choice)
+  const local = packs.includes(portrait)
   useLayoutEffect(() => {
-    if (visible) dialog.current?.showModal()
-  }, [visible])
+    dialog.current?.showModal()
+  }, [])
+  useEffect(() => {
+    setChoice((old) => ({ ...old, floating: current.choice.floating }))
+  }, [current.choice.floating])
 
-  function save(selection: Preference) {
-    setCurrent(selection)
+  async function add(file: File) {
+    setBusy(true)
+    fail('')
+    inform('')
     try {
-      const { portrait, ...options } = selection
-      localStorage.setItem(key, JSON.stringify({ id: portrait.id, ...options }))
-    } catch {
-      // Keep the selection for this window when persistent WebView storage is disabled.
+      const { importCharacter } = await import('./characterImport')
+      const pack = await importCharacter(file)
+      const replace = packs.find((p) => p.id === pack.id)
+      setPacks(replace ? packs.map((p) => (p === replace ? pack : p)) : [...packs, pack])
+      setChoice({ ...choice, id: pack.id })
+      if (replace) inform('应用后将更新「' + replace.name + '」。')
+    } catch (e) {
+      fail(
+        e instanceof Error && e.name === 'Error' && !('code' in e)
+          ? e.message
+          : '无法读取角色包，请检查压缩文件和清单。',
+      )
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function commit() {
+    setBusy(true)
+    try {
+      if (current.packs !== packs) await library(packs)
+      apply({ choice: { ...choice, id: portrait.id, style: style.id }, packs })
+      close()
+    } catch (e) {
+      fail(String(e))
+      setBusy(false)
     }
   }
 
   return (
+    <dialog
+      ref={dialog}
+      className="appearance character-picker"
+      aria-labelledby="appearance-title"
+      onCancel={(e) => {
+        e.preventDefault()
+        if (!busy) close()
+      }}
+    >
+      <div className="row">
+        <h2 id="appearance-title">助手形象</h2>
+        <div className="grow" />
+        <button className="icon" aria-label="关闭" disabled={busy} onClick={close}>
+          <X />
+        </button>
+      </div>
+      <div className="character-fields">
+        <label>
+          角色
+          <select
+            value={portrait.id}
+            disabled={busy}
+            onChange={(e) => setChoice({ ...choice, id: e.target.value })}
+          >
+            <optgroup label="内置">
+              {portraits.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.name}
+                </option>
+              ))}
+            </optgroup>
+            {!!packs.length && (
+              <optgroup label="本机">
+                {packs.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.name}
+                  </option>
+                ))}
+              </optgroup>
+            )}
+          </select>
+        </label>
+        <label>
+          画风
+          <select
+            value={style.id}
+            disabled={busy || portrait.styles.length === 1}
+            onChange={(e) => setChoice({ ...choice, style: e.target.value })}
+          >
+            {portrait.styles.map((s) => (
+              <option key={s.id} value={s.id}>
+                {s.name}
+              </option>
+            ))}
+          </select>
+        </label>
+      </div>
+      <div className="pet-settings">
+        <label className="toggle">
+          显示悬浮人物
+          <input
+            type="checkbox"
+            role="switch"
+            checked={choice.floating}
+            disabled={busy}
+            onChange={(e) => setChoice({ ...choice, floating: e.target.checked })}
+          />
+        </label>
+        <label className="toggle">
+          随机待机
+          <input
+            type="checkbox"
+            role="switch"
+            checked={choice.shuffle}
+            disabled={busy || !choice.floating}
+            onChange={(e) => setChoice({ ...choice, shuffle: e.target.checked })}
+          />
+        </label>
+      </div>
+      <Credits key={portrait.id} pack={portrait} />
+      {notice && <small role="status">{notice}</small>}
+      {(issue || error) && (
+        <small className="error" role="alert">
+          {issue || error}
+        </small>
+      )}
+      <input
+        ref={input}
+        type="file"
+        hidden
+        accept=".zip,.png,.webp"
+        onChange={(e) => {
+          const file = e.target.files?.[0]
+          e.target.value = ''
+          if (file) void add(file)
+        }}
+      />
+      <div className="row">
+        <button
+          className="link"
+          disabled={busy || !!issue}
+          title="导入角色 ZIP 包或单张 PNG、WebP 图片"
+          onClick={() => input.current?.click()}
+        >
+          <Upload />
+          导入角色
+        </button>
+        {local && (
+          <button
+            className="icon"
+            aria-label="移除本机角色"
+            title="移除本机角色"
+            disabled={busy}
+            onClick={() => {
+              setPacks(packs.filter((p) => p !== portrait))
+              inform('应用后将移除「' + portrait.name + '」。')
+              setChoice({ ...choice, id: portraits[0].id })
+              fail('')
+            }}
+          >
+            <Trash2 />
+          </button>
+        )}
+        <div className="grow" />
+        <button onClick={close} disabled={busy}>
+          取消
+        </button>
+        <button className="primary" disabled={busy} onClick={commit}>
+          {busy ? '处理中…' : '应用形象'}
+        </button>
+      </div>
+    </dialog>
+  )
+}
+
+export function AppearanceProvider({ children }: { children: ReactNode }) {
+  const [current, setCurrent] = useState<Library>(() => ({ choice: readPreference(), packs: [] }))
+  const [open, show] = useState(false)
+  const [issue, fail] = useState('')
+  const [ready, setReady] = useState(false)
+  useEffect(() => {
+    let active = true
+    void library()
+      .then((packs) => {
+        if (active) setCurrent((old) => ({ ...old, packs }))
+      })
+      .catch((e) => {
+        if (active) fail(String(e))
+      })
+      .finally(() => {
+        if (active) setReady(true)
+      })
+    return () => {
+      active = false
+    }
+  }, [])
+
+  function save(next: Library) {
+    setCurrent(next)
+    try {
+      localStorage.setItem(key, JSON.stringify(next.choice))
+    } catch {
+      /* The choice remains available in this window. */
+    }
+  }
+  const { choice, packs } = current
+  return (
     <Appearance.Provider
       value={{
-        ...current,
-        open: () => {
-          setPending(undefined)
-          error('')
-          setPreview('idle')
-          setDraft(current)
-        },
-        setFloating: (floating) => {
-          save({ ...current, floating })
-          setDraft((old) => old && { ...old, floating })
-        },
+        ...selected([...portraits, ...packs], choice),
+        floating: choice.floating,
+        shuffle: choice.shuffle,
+        open: () => show(true),
+        setFloating: (floating) => save({ ...current, choice: { ...choice, floating } }),
       }}
     >
       {children}
-      <dialog
-        ref={dialog}
-        aria-labelledby="appearance-title"
-        className="appearance"
-        onClose={() => setDraft(null)}
-      >
-        {draft && (
-          <>
-            <div className="row">
-              <h2 id="appearance-title">助手形象</h2>
-              <div className="grow" />
-              <button className="icon" aria-label="关闭" onClick={() => dialog.current?.close()}>
-                <X />
-              </button>
-            </div>
-            <div className="art-styles" role="group" aria-label="画风">
-              {(['chibi', 'anime'] as const).map((style) => (
-                <button
-                  key={style}
-                  aria-pressed={!draft.personal && draft.style === style}
-                  onClick={() => setDraft({ ...draft, style, personal: false })}
-                >
-                  {styleLabels[style]}
-                </button>
-              ))}
-              <button
-                aria-pressed={draft.personal}
-                onClick={() => setDraft({ ...draft, personal: true })}
-              >
-                本机图片
-              </button>
-            </div>
-            {draft.personal ? (
-              <div className="personal">
-                {art.idle ? (
-                  <img className="portrait" src={imageFor(art, preview)} alt="本机形象" />
-                ) : (
-                  <p>先选择一张自然站立图。其他姿态可以稍后添加。</p>
-                )}
-                <input
-                  hidden
-                  type="file"
-                  accept="image/png,image/webp"
-                  ref={input}
-                  onChange={async (e) => {
-                    const file = e.target.files?.[0]
-                    e.target.value = ''
-                    if (!file) return
-                    try {
-                      const src = await importPicture(file)
-                      setPending({ ...art, [preview]: src })
-                      error('')
-                    } catch (e) {
-                      error(String(e))
-                    }
-                  }}
-                />
-                <div className="row">
-                  <button
-                    onClick={() => input.current?.click()}
-                    disabled={!art.idle && preview !== 'idle'}
-                  >
-                    {art[preview] ? '替换' : '导入'}
-                    {poseLabels[preview]}图片
-                  </button>
-                  {art[preview] && (
-                    <button
-                      onClick={() => {
-                        const next = { ...art }
-                        delete next[preview]
-                        setPending(next)
-                        if (preview === 'idle') setPending({})
-                      }}
-                    >
-                      移除
-                    </button>
-                  )}
-                </div>
-              </div>
-            ) : (
-              <div className="art-options" role="group" aria-label="角色">
-                {portraits.map((portrait) => (
-                  <button
-                    key={portrait.id}
-                    aria-pressed={draft.portrait.id === portrait.id}
-                    onClick={() => setDraft({ ...draft, portrait })}
-                  >
-                    <PoseArtwork portrait={portrait} style={draft.style} pose={preview} />
-                    {portrait.name}
-                    {draft.portrait.id === portrait.id && <Check aria-hidden="true" />}
-                  </button>
-                ))}
-              </div>
-            )}
-            <label className="pose-preview">
-              预览姿态
-              <select value={preview} onChange={(event) => setPreview(event.target.value as Pose)}>
-                {Object.entries(poseLabels).map(([pose, label]) => (
-                  <option value={pose} key={pose}>
-                    {label}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <div className="pet-settings">
-              <label className="toggle">
-                显示悬浮人物
-                <input
-                  type="checkbox"
-                  role="switch"
-                  checked={draft.floating}
-                  onChange={(e) => setDraft({ ...draft, floating: e.target.checked })}
-                />
-              </label>
-              <label className="toggle">
-                随机待机
-                <input
-                  type="checkbox"
-                  role="switch"
-                  checked={draft.shuffle}
-                  disabled={!draft.floating}
-                  onChange={(e) => setDraft({ ...draft, shuffle: e.target.checked })}
-                />
-              </label>
-            </div>
-            <small className="byline">
-              {draft.personal
-                ? '仅保存在本机，支持 PNG / WebP，单张最大 4 MiB。缺少的姿态沿用站姿。'
-                : draft.portrait.caption}
-            </small>
-            {issue && <small className="error">{issue}</small>}
-            {!draft.personal && draft.portrait.credits && (
-              <details key={draft.portrait.id}>
-                <summary>素材来源与使用说明</summary>
-                <div className="art-notes" tabIndex={0}>
-                  {draft.portrait.credits}
-                </div>
-              </details>
-            )}
-            <div className="row">
-              <div className="grow" />
-              <button onClick={() => dialog.current?.close()}>取消</button>
-              <button
-                className="primary"
-                disabled={draft.personal && !art.idle}
-                onClick={async () => {
-                  try {
-                    const version = pending ? crypto.randomUUID() : draft.version
-                    if (pending) await saveSet(version, pending)
-                    save({ ...draft, version })
-                    dialog.current?.close()
-                  } catch (e) {
-                    error(String(e))
-                  }
-                }}
-              >
-                应用形象
-              </button>
-            </div>
-          </>
-        )}
-      </dialog>
+      {open && ready && <Picker current={current} issue={issue} apply={save} close={() => show(false)} />}
     </Appearance.Provider>
   )
 }
