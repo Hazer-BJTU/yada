@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useLayoutEffect, useRef, useState } from 'react'
 import {
   ArrowUp,
   Square,
@@ -171,9 +171,10 @@ function Details({ view, close }: { view: ChatSnapshot; close: () => void }) {
 export default function Chat({
   view,
   dispatch,
-  focus,
+  focusInput,
   generation,
   ctrlEnter,
+  speechEnabled,
   autoSend,
   preview,
   showRequests,
@@ -181,9 +182,10 @@ export default function Chat({
   manage,
   drag,
 }: Props & {
-  focus: number
+  focusInput: (input: HTMLTextAreaElement | null) => void
   generation: number
   ctrlEnter: boolean
+  speechEnabled: boolean
   autoSend: boolean
   preview: string
   showRequests: () => void
@@ -197,8 +199,6 @@ export default function Chat({
   const [sending, setSending] = useState(false)
   const [error, fail] = useState('')
   const serial = useRef(view.serial)
-  const field = useRef<HTMLTextAreaElement>(null)
-  const lastFocus = useRef(0)
   const viewport = useRef<HTMLDivElement>(null)
   const [paused, pause] = useState<{ lines: Line[]; live: number; older: boolean }>()
   const userScroll = useRef(false)
@@ -210,7 +210,8 @@ export default function Chat({
   const page = useRef(view.pageIndex)
   const limit = useRef(view.limit)
   const initial = useRef(true)
-  const { voice, connected, unsettled: outbox } = view
+  const { connected, unsettled: outbox } = view
+  const voice = speechEnabled ? view.voice : 'idle'
   const reading = view.pageIndex > 0
   const frozen = reading ? undefined : paused
   const lines = frozen ? frozen.lines.slice(-view.limit) : view.lines
@@ -223,11 +224,6 @@ export default function Chat({
   const stop = !!view.run && (!steer || !draft.trim())
   const actionLabel =
     voice !== 'idle' ? '取消听写' : stop ? (view.cancelling ? '正在取消' : '取消任务') : '发送'
-  useEffect(() => {
-    if (!generation || lastFocus.current === focus) return
-    lastFocus.current = focus
-    field.current?.focus({ preventScroll: true })
-  }, [focus, generation])
   useLayoutEffect(() => {
     if (view.serial >= serial.current) {
       setDraft(view.draft)
@@ -400,7 +396,15 @@ export default function Chat({
             <Message
               line={m}
               key={m.live ? 'live:' + m.live : m.at ? m.at.turn + ':' + m.at.step : (m.source ?? i)}
-              enter={!reading && !paused && !!m.live && m.live > last.current}
+              enter={
+                !initial.current &&
+                !!generation &&
+                shown.current === generation &&
+                !reading &&
+                !paused &&
+                !!m.live &&
+                m.live > last.current
+              }
             />
           ))}
           {!reading &&
@@ -491,7 +495,7 @@ export default function Chat({
       <div className="composer">
         <div className="composer-line">
           <textarea
-            ref={field}
+            ref={focusInput}
             readOnly={sending}
             rows={2}
             aria-label="消息"
@@ -523,15 +527,17 @@ export default function Chat({
               }
             }}
           />
-          <button
-            className={'icon voice ' + voice}
-            title={voiceLabels[voice] + ' · ' + voiceHint}
-            aria-label={voiceLabels[voice]}
-            disabled={['requesting', 'transcribing'].includes(voice)}
-            onClick={() => void dispatch({ kind: 'mic' })}
-          >
-            {voice === 'recording' ? <Square /> : <Mic />}
-          </button>
+          {speechEnabled && (
+            <button
+              className={'icon voice ' + voice}
+              title={voiceLabels[voice] + ' · ' + voiceHint}
+              aria-label={voiceLabels[voice]}
+              disabled={['requesting', 'transcribing'].includes(voice)}
+              onClick={() => void dispatch({ kind: 'mic' })}
+            >
+              {voice === 'recording' ? <Square /> : <Mic />}
+            </button>
+          )}
           <button
             className="primary icon"
             aria-label={actionLabel}

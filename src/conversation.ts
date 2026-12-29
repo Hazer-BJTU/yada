@@ -25,6 +25,7 @@ export const deliveryLabels: Record<DeliveryState, string> = {
 }
 type Delivery = {
   request: string
+  sentAt?: number
   worker: string
   run: string
   text: string
@@ -66,6 +67,7 @@ export class Conversation {
   private pages: Boundary[] = []
   private live = 0
   liveRun = ''
+  runSentAt?: number
   completedRun = ''
   get pageIndex() {
     return this.pages.length
@@ -249,7 +251,14 @@ export class Conversation {
     const run = this.run,
       request = token()
     const options = run ? undefined : this.mem.options.payload()
-    const job: Delivery = { request, worker: this.worker, run, text, status: 'sending' }
+    const job: Delivery = {
+      request,
+      worker: this.worker,
+      run,
+      text,
+      status: 'sending',
+      sentAt: performance.now(),
+    }
     this.mem.deliveries.push(job)
     this.mem.draft = ''
     this.error = ''
@@ -548,11 +557,16 @@ export class Conversation {
       if (this.run !== env.run_id) {
         this.run = env.run_id
         this.liveRun = ''
+        this.runSentAt = undefined
         this.manualCompact = data.operation === 'compact'
         this.cancelling = false
       }
-      if (env.event === 'run_started' && !replay && !this.manualCompact && data.operation !== 'compact')
+      if (!replay && root?.sentAt !== undefined) this.runSentAt = root.sentAt
+      if (env.event === 'run_started' && !replay && !this.manualCompact && data.operation !== 'compact') {
         this.liveRun = env.run_id
+        // A live submission from another client has no local send timestamp.
+        this.runSentAt ??= performance.now()
+      }
       if (!replay && !this.loadingPage) this.history = undefined
       if (root && root.status !== 'committed') {
         root.status = 'committed'
@@ -611,6 +625,7 @@ export class Conversation {
           !!env.run_id &&
           this.run === env.run_id
         this.liveRun = ''
+        this.runSentAt = undefined
         this.run = ''
         this.manualCompact = false
         this.cancelling = false

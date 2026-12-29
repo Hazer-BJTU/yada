@@ -25,9 +25,17 @@
   --add: #8be2b9;
   --remove: #ff9a9e;
 }
-.chat-surface,
-.review-surface {
+.panel-surface,
+.chat-surface {
   height: 100%;
+}
+.panel-surface {
+  position: relative;
+  transform-origin: center;
+}
+.panel-surface[data-shown='false'] {
+  opacity: 0;
+  pointer-events: none;
 }
 :root[data-panel] :is(.chat, .review-panel) {
   border: 0;
@@ -612,16 +620,6 @@
     transform: none;
   }
 }
-@keyframes review-arrive {
-  from {
-    opacity: 0;
-    transform: translateY(-6px);
-  }
-  to {
-    opacity: 1;
-    transform: none;
-  }
-}
 @keyframes review-step {
   from {
     opacity: 0;
@@ -633,6 +631,20 @@
   }
 }
 @media (prefers-reduced-motion: no-preference) {
+  .panel-surface {
+    transition: opacity 180ms ease-out, transform 180ms ease-out;
+  }
+  .panel-surface[data-shown='false'] {
+    transform: translateY(6px) scale(0.96);
+    transition-duration: 140ms;
+    transition-timing-function: ease-in;
+  }
+  @starting-style {
+    .panel-surface[data-shown='true'] {
+      opacity: 0;
+      transform: translateY(6px) scale(0.96);
+    }
+  }
   .message.enter {
     animation: message-arrive 160ms ease-out both;
   }
@@ -640,10 +652,7 @@
     --rise-x: 5px;
     animation-duration: 140ms;
   }
-  .review-surface {
-    animation: review-arrive 160ms ease-out both;
-  }
-  .request-content {
+  .request-content.step {
     animation: review-step 140ms ease-out both;
   }
 }

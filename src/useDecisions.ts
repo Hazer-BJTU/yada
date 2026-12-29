@@ -83,7 +83,7 @@ export function useDecisions(
     visible && screens.length ? decisionLayout(screens, chat, portrait, free, height, side) : undefined
   const inline = visible && opened && (fallback || (screens.length > 0 && !placement))
   const separate = visible && !suspended && !fallback && !!placement
-  const generation = usePanelVisibility('decision', separate, fail)
+  const generation = usePanelVisibility('decision', separate, fail, suspended)
   const measure = useEffectEvent((size: DecisionSize) => {
     if (!generation || size.generation !== generation || !placement) return
     if (Math.abs(size.width - placement.bounds.width) > 1 || !Number.isFinite(size.height)) return

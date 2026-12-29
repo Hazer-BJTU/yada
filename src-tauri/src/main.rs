@@ -23,6 +23,7 @@ fn main() {
         .on_window_event(companion::window_event)
         .invoke_handler(tauri::generate_handler![
             companion::panel_visibility,
+            companion::panel_hidden,
             companion::set_chat_window,
             companion::decision_window,
             companion::open_chat_link,

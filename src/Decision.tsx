@@ -17,7 +17,7 @@ import {
   type PopupView,
   type DecisionSize,
 } from './decisions'
-import { usePanelAppearance } from './panelAppearance'
+import { usePanelAppearance, usePanelFrame } from './panelAppearance'
 import type { ChatCommand } from './companionChat'
 
 const win = getCurrentWindow()
@@ -93,6 +93,7 @@ export function Decisions({
     items.findIndex((i) => i.key === selected),
   )
   const item = items[index]
+  const firstItem = useRef(item.key)
   const text = drafts[item.key] ?? ''
   const disabled = item.busy || item.key !== armed
   const move = (to: number) => {
@@ -145,19 +146,22 @@ export function Decisions({
       panel.querySelectorAll<HTMLElement>('.review-bar,.request-content,.review-actions'),
     )
     let last: DecisionSize | undefined
-    const observer = new ResizeObserver(() => {
-      // Sum fractional CSS pixels before rounding. Monitor coordinates use
-      // physical pixels, so report the actual width that produced this height.
-      const height = Math.ceil(nodes.reduce((n, el) => n + el.getBoundingClientRect().height, 0))
-      const width = Math.round(panel.getBoundingClientRect().width * window.devicePixelRatio)
+    const sizes = new Map<Element, ResizeObserverSize>()
+    const observer = new ResizeObserver((entries) => {
+      // Border boxes are unscaled layout pixels, even during the surface transition.
+      for (const entry of entries) sizes.set(entry.target, entry.borderBoxSize[0])
+      if (sizes.size !== nodes.length + 1) return
+      const height = Math.ceil(nodes.reduce((n, el) => n + sizes.get(el)!.blockSize, 0))
+      const width = Math.round(sizes.get(panel)!.inlineSize * window.devicePixelRatio)
       if (last?.width === width && last.height === height) return
       last = { generation, width, height }
       void win.emitTo('main', 'decision-height', last)
     })
-    nodes.forEach((node) => observer.observe(node))
+    for (const node of [panel, ...nodes]) observer.observe(node, { box: 'border-box' })
     return () => observer.disconnect()
   }, [inline, listing, item.key, generation])
   useEffect(() => {
+    if (!inline && !generation) return
     const key = (e: KeyboardEvent) => {
       if (e.key !== 'Escape' || e.isComposing || e.keyCode === 229) return
       e.preventDefault()
@@ -166,7 +170,7 @@ export function Decisions({
     }
     window.addEventListener('keydown', key)
     return () => window.removeEventListener('keydown', key)
-  }, [listing])
+  }, [listing, inline, generation])
   const question = item.kind === 'question' ? item.question : undefined
   return (
     <section ref={shell} className={'review-panel' + (inline ? ' inline' : '')} aria-label="待处理请求">
@@ -220,7 +224,7 @@ export function Decisions({
         </button>
       </div>
       <div className="request-scroll scroller" key={listing ? 'list' : 'request:' + item.key}>
-        <div className="request-content">
+        <div className={'request-content' + (listing || item.key !== firstItem.current ? ' step' : '')}>
           {listing ? (
             items.map((entry, i) => (
               <button
@@ -312,40 +316,38 @@ export function Decisions({
 
 type Frame = { source: number; revision: number; popup: PopupView | null }
 export function DecisionWindow() {
-  const [frame, set] = useState<Frame>()
-  const popup = frame?.popup
+  const { content: popup, generation, receive, reveal, surface } = usePanelFrame<PopupView>()
   usePanelAppearance(popup?.data.skin)
   useEffect(() => {
-    const bind = win.listen<Frame>('decision-view', ({ payload }) => {
-      set((old) =>
-        old &&
-        (old.source > payload.source ||
-          (old.source === payload.source && old.revision >= payload.revision))
-          ? old
-          : payload,
-      )
-    })
+    const bind = win.listen<Frame>('decision-view', ({ payload }) => receive(payload, payload.popup))
     const dpi = win.onScaleChanged(() => void win.emitTo('main', 'decision-screen', null))
     void bind.then(() => win.emitTo('main', 'decision-ready', null))
     return () => {
       void bind.then((off) => off())
       void dpi.then((off) => off())
     }
-  }, [])
+  }, [receive])
   const b = popup?.bounds
-  const generation = popup?.generation
   useLayoutEffect(() => {
     if (!b || !generation) return
-    void invoke('set_chat_window', { generation, bounds: b, focus: false }).catch(
-      () => void tell('decision_failed'),
-    )
-  }, [generation, b?.x, b?.y, b?.width, b?.height])
+    let stale = false
+    void invoke('set_chat_window', { generation, bounds: b, focus: false })
+      .then(() => {
+        if (!stale) reveal(generation)
+      })
+      .catch(() => {
+        if (!stale) void tell('decision_failed')
+      })
+    return () => {
+      stale = true
+    }
+  }, [generation, b?.x, b?.y, b?.width, b?.height, reveal])
   if (!popup) return null
   return (
-    <div className="review-surface">
+    <div {...surface}>
       <Decisions
-        key={popup.data.owner}
-        generation={popup.generation}
+        key={popup.data.owner + ':' + popup.generation}
+        generation={generation}
         free={popup.free}
         data={popup.data}
       />

@@ -1,6 +1,7 @@
 import {
   lazy,
   Suspense,
+  useCallback,
   useEffect,
   useEffectEvent,
   useMemo,
@@ -12,6 +13,7 @@ import { invoke } from '@tauri-apps/api/core'
 import { availableMonitors, getCurrentWindow } from '@tauri-apps/api/window'
 import { chatLayout, portraitLayout, readPosition, rememberPosition, type Screen } from './windowLayout'
 import { usePortrait } from './portrait'
+import { ChatAutoHide } from './autoHide'
 import { describe, feed } from './api'
 import { chatSnapshot, handleChat, type ChatSnapshot, type ChatEvent } from './companionChat'
 import type { Frame, Session } from './api'
@@ -24,6 +26,7 @@ import type { Preferences } from './settings'
 import {
   panelAppearance,
   usePanelAppearance,
+  usePanelFrame,
   usePanelVisibility,
   type PanelAppearance,
 } from './panelAppearance'
@@ -44,6 +47,7 @@ type Action =
   | 'open'
   | 'close'
   | 'toggle_chat'
+  | 'chat_interaction'
   | 'voice_toggle'
   | 'voice_down'
   | 'voice_up'
@@ -62,6 +66,7 @@ type View = {
   skin: PanelAppearance
   inline?: DecisionView
   sendKey: string
+  speechEnabled: boolean
   autoSend: boolean
   chat?: ChatSnapshot
 }
@@ -192,6 +197,7 @@ export function useDesktopAssistant(
   const [listening, setListening] = useState(false)
   const [expanded, expand] = useState(false)
   const hiddenFor = useRef<Conversation | null>(null)
+  const autoHide = useMemo(() => new ChatAutoHide(), [chat])
   const [focus, setFocus] = useState(0)
   const editor = useMemo(() => ({ owner: crypto.randomUUID(), serial: 0, details: false }), [chat?.mem])
 
@@ -210,19 +216,7 @@ export function useDesktopAssistant(
           ['computer_observe', 'computer_act'].includes(t.name),
       )
     )
-  // Only react to the edge of a live run. Reopening to steer, a settings
-  // change or an incoming tool event must not hide the same window again.
   const liveRun = chat?.liveRun
-  const followRun = useEffectEvent(() => {
-    const restore = chat && hiddenFor.current === chat && !liveRun
-    hiddenFor.current = null
-    if (restore) expand(true)
-    if (chat && liveRun && expanded && prefs.hideChatOnRun && voice.stage === 'idle') {
-      hiddenFor.current = chat
-      expand(false)
-    }
-  })
-  useLayoutEffect(() => followRun(), [chat, liveRun])
   const completedRun = chat?.completedRun
   useLayoutEffect(() => {
     if (!completedRun) return
@@ -230,7 +224,7 @@ export function useDesktopAssistant(
     expand(true)
   }, [completedRun, editor])
   const opened = !!(expanded && chat)
-  const generation = usePanelVisibility('conversation', opened && !exitPrompt, onError)
+  const generation = usePanelVisibility('conversation', opened && !exitPrompt, onError, exitPrompt)
   const { phase, cue } = useStatus(
     chat?.session.connected ? chat.id : '',
     chat?.worker,
@@ -275,6 +269,34 @@ export function useDesktopAssistant(
     onError,
   )
 
+  const mayHide =
+    opened &&
+    prefs.hideChatOnRun &&
+    !exitPrompt &&
+    !decisions.inline &&
+    voice.stage === 'idle' &&
+    chat.ready &&
+    !chat.cancelling &&
+    chat.run === liveRun
+  const hideRunningChat = useEffectEvent((owner: Conversation, run: string) => {
+    if (mayHide && owner === chat && owner.liveRun === run && owner.run === run && !owner.cancelling) {
+      hiddenFor.current = owner
+      expand(false)
+    }
+  })
+  // Only a new live run arms a timer. Clearing an interruption never rearms it.
+  useLayoutEffect(() => {
+    const restore = chat && hiddenFor.current === chat && !liveRun
+    hiddenFor.current = null
+    if (restore) expand(true)
+    if (chat && liveRun && chat.runSentAt !== undefined)
+      autoHide.start(chat.runSentAt, () => hideRunningChat(chat, liveRun))
+    return () => autoHide.clear()
+  }, [chat, liveRun, autoHide])
+  useLayoutEffect(() => {
+    if (!mayHide) autoHide.clear()
+  }, [mayHide, liveRun, autoHide])
+
   useBubble(
     position,
     line,
@@ -286,10 +308,16 @@ export function useDesktopAssistant(
   )
 
   function showChat() {
+    autoHide.interrupt()
     hiddenFor.current = null
     if (chat?.pageIndex || chat?.loadingPage) chat.latest()
     expand(true)
     setFocus((f) => f + 1)
+  }
+  function closeChat() {
+    autoHide.interrupt()
+    hiddenFor.current = null
+    expand(false)
   }
   useEffect(() => {
     if (!opened) voice.cancel()
@@ -308,7 +336,8 @@ export function useDesktopAssistant(
       skin,
       inline: decisions.inline,
       sendKey: prefs.sendKey,
-      autoSend: prefs.speech.autoSend && prefs.speech.enabled,
+      speechEnabled: prefs.speech.enabled,
+      autoSend: prefs.speech.autoSend,
       chat:
         opened && chat ? chatSnapshot(chat, editor, sessions, choices, voice.stage, items) : undefined,
     }
@@ -329,10 +358,8 @@ export function useDesktopAssistant(
       setFloating(false)
       return
     }
-    if (action === 'close') {
-      expand(false)
-      return
-    }
+    if (action === 'close') return closeChat()
+    if (action === 'chat_interaction') return autoHide.interrupt()
     if (action === 'voice_cancel') return voice.cancel()
     if (action === 'voice_up') return voice.release()
     if (
@@ -342,12 +369,13 @@ export function useDesktopAssistant(
       return
     if (action === 'voice_toggle' || action === 'voice_down') {
       if (!chat || !prefs.speech.enabled) return revealMain()
+      autoHide.interrupt()
       if (voice.stage === 'idle' && !opened) showChat()
       voice.toggle(chat, action === 'voice_down')
       return
     }
     if (action === 'toggle_chat' && chat) {
-      if (opened) expand(false)
+      if (opened) closeChat()
       else showChat()
       return
     }
@@ -358,7 +386,10 @@ export function useDesktopAssistant(
     }
     if (!action || typeof action !== 'object' || !chat || action.owner !== editor.owner) return
     if (!opened && action.command.kind !== 'decide' && action.command.kind !== 'answer') return
-    if (action.command.kind === 'mic' && !prefs.speech.enabled) await revealMain()
+    const kind = action.command.kind
+    if (kind === 'mic' && !prefs.speech.enabled) return
+    if (kind === 'draft' || kind === 'mic' || kind === 'cancel' || (kind === 'send' && chat.run))
+      autoHide.interrupt()
     handleChat(chat, editor, sessions, action, voice, (id) => {
       if (choices.includes(id)) select(id)
     })
@@ -395,7 +426,7 @@ export function useDesktopAssistant(
     focus,
     decisions.inline,
   ])
-  return { showChat, closeChat: () => expand(false), bubblePreview: demo.control }
+  return { showChat, closeChat, bubblePreview: demo.control }
 }
 
 async function revealMain() {
@@ -408,7 +439,7 @@ const request = (action: Action) => win.emitTo('main', 'companion-action', actio
 const Chat = lazy(() => import('./Chat'))
 
 export function ConversationWindow() {
-  const [view, setView] = useState<View>()
+  const { content: view, generation, receive, reveal, surface } = usePanelFrame<View>()
   const [preview, setPreview] = useState<{ owner: string; text: string }>()
   useEffect(() => {
     const binding = win.listen<{ owner: string; text: string }>('speech-preview', ({ payload }) =>
@@ -423,25 +454,24 @@ export function ConversationWindow() {
   const [relayout, update] = useState(0)
   const storedReset = useRef(0)
   useEffect(() => {
-    const binding = win.listen<View>('conversation-view', ({ payload }) => {
-      setView((prev) => {
-        if (
-          prev &&
-          (prev.source > payload.source ||
-            (prev.source === payload.source && prev.revision >= payload.revision))
-        )
-          return prev
-        if (!payload.generation && payload.owner && prev?.owner === payload.owner)
-          return { ...payload, chat: prev.chat }
-        return payload
-      })
-    })
+    const binding = win.listen<View>('conversation-view', ({ payload }) => receive(payload, payload))
     void binding.then(() => request('ready'))
     return () => {
       void binding.then((off) => off())
     }
-  }, [])
-  const { generation, chatWidth, chatHeight, resetPositions, focus } = view ?? {}
+  }, [receive])
+  const { chatWidth, chatHeight, resetPositions, focus } = view ?? {}
+  // Chat unmounts after its exit. Only an explicit new focus request may
+  // focus the input when a task result brings the window back.
+  const inputFocus = useRef(0)
+  const focusInput = useCallback(
+    (input: HTMLTextAreaElement | null) => {
+      if (!input || !generation || !focus || inputFocus.current === focus) return
+      inputFocus.current = focus
+      input.focus({ preventScroll: true })
+    },
+    [generation, focus],
+  )
   const initialNeighbor = useEffectEvent((screens: Screen[], reset: number) => {
     if (!view?.initialPortraitScale) return
     return (
@@ -491,6 +521,7 @@ export function ConversationWindow() {
       )
       await invoke('set_chat_window', { generation, bounds, focus: focus !== lastFocus.current })
       if (stale) return
+      reveal(generation)
       lastFocus.current = focus
       rememberPosition('conversation', bounds, resetPositions)
       void win.emitTo('main', 'chat-bounds', bounds)
@@ -506,35 +537,40 @@ export function ConversationWindow() {
     return () => {
       stale = true
     }
-  }, [generation, chatWidth, chatHeight, resetPositions, focus, relayout])
+  }, [generation, chatWidth, chatHeight, resetPositions, focus, relayout, reveal])
   if (error) return <button onClick={() => update((n) => n + 1)}>重试 · {error}</button>
   if (!view?.chat) return null
   const chat = view.chat
   return (
-    <>
+    <div {...surface}>
       <div
         className="chat-surface"
-        style={{ visibility: view.inline || !generation ? 'hidden' : 'visible' }}
-        inert={!!view.inline || !generation}
+        onCompositionStart={() => void request('chat_interaction')}
+        style={{ visibility: view.inline ? 'hidden' : 'visible' }}
+        inert={!!view.inline}
       >
         <Suspense fallback={null}>
           <Chat
             key={chat.owner}
             showRequests={() => void request('show_decision')}
             view={chat}
-            focus={view.focus}
-            generation={view.generation}
+            focusInput={focusInput}
+            generation={generation ?? 0}
             ctrlEnter={view.sendKey === 'ctrl'}
+            speechEnabled={view.speechEnabled}
             autoSend={view.autoSend}
             preview={preview?.owner === chat.owner ? preview.text : ''}
             dispatch={(command) => request({ owner: chat.owner, target: chat.target, command })}
             close={() => void request('close')}
             manage={() => void request('open')}
-            drag={() => void win.startDragging()}
+            drag={() => {
+              void request('chat_interaction')
+              void win.startDragging()
+            }}
           />
         </Suspense>
       </div>
       {view.inline && <Decisions key={view.inline.owner} data={view.inline} inline />}
-    </>
+    </div>
   )
 }

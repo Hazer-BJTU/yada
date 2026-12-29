@@ -4,11 +4,12 @@ use tauri::{
     AppHandle, Emitter, Manager, WebviewWindow, WebviewWindowBuilder, Window, WindowEvent,
 };
 use windows_sys::Win32::{
-    Foundation::HWND,
+    Foundation::{GetLastError, HWND, SetLastError},
     Graphics::Gdi::{CreateRectRgn, CreateRoundRectRgn, DeleteObject, SetWindowRgn},
     UI::WindowsAndMessaging::{
-        IsWindowVisible, SW_HIDE, SW_SHOWNOACTIVATE, SWP_NOACTIVATE, SWP_NOZORDER, SetWindowPos,
-        ShowWindow,
+        GWL_EXSTYLE, GetWindowLongW, IsWindowVisible, LWA_ALPHA, SW_HIDE, SW_SHOWNOACTIVATE,
+        SWP_NOACTIVATE, SWP_NOZORDER, SetLayeredWindowAttributes, SetWindowLongW, SetWindowPos,
+        ShowWindow, WS_EX_LAYERED, WS_EX_TRANSPARENT,
     },
 };
 
@@ -133,13 +134,20 @@ struct Visibility {
 
 impl Visibility {
     fn change(&mut self, open: bool) -> u32 {
-        self.generation = self.generation.wrapping_add(1).max(1);
+        // The exit animation belongs to the opening it is retiring.
+        if open {
+            self.generation = self.generation.wrapping_add(1).max(1);
+        }
         self.open = open;
         self.generation
     }
 
     fn accepts(&self, generation: u32) -> bool {
         self.open && self.generation == generation
+    }
+
+    fn closing(&self, generation: u32) -> bool {
+        !self.open && generation != 0 && self.generation == generation
     }
 }
 
@@ -173,12 +181,63 @@ fn region(hwnd: HWND, size: Option<(i32, i32, f64)>) -> Result<(), String> {
     Ok(())
 }
 
+fn pass_through(hwnd: HWND, ignore: bool) -> Result<(), String> {
+    // Tao's cursor helper rewrites GWL_STYLE from its initial hidden state.
+    // Change only the two hit-test flags so the exit remains visible.
+    const FLAGS: u32 = WS_EX_LAYERED | WS_EX_TRANSPARENT;
+    // SAFETY: the handle belongs to our popup. A zero return can mean the
+    // previous extended style was empty, so also check the Win32 error.
+    unsafe {
+        let style = GetWindowLongW(hwnd, GWL_EXSTYLE) as u32;
+        let next = if ignore {
+            style | FLAGS
+        } else {
+            style & !FLAGS
+        };
+        if style != next {
+            SetLastError(0);
+            if SetWindowLongW(hwnd, GWL_EXSTYLE, next as i32) == 0 && GetLastError() != 0 {
+                return Err(std::io::Error::last_os_error().to_string());
+            }
+            // Keep the layered surface visible. CSS controls the actual fade.
+            if ignore && SetLayeredWindowAttributes(hwnd, 0, 255, LWA_ALPHA) == 0 {
+                return Err(std::io::Error::last_os_error().to_string());
+            }
+        }
+    }
+    Ok(())
+}
+
+fn hide_panel(hwnd: HWND) -> Result<(), String> {
+    // SAFETY: the caller owns the live popup HWND on the UI thread.
+    unsafe { ShowWindow(hwnd, SW_HIDE) };
+    region(hwnd, None)
+}
+
+fn finish_close(app: &AppHandle, panel: &str, generation: u32) -> Result<(), String> {
+    let panels = app.state::<Panels>();
+    let state = panels.0.lock().map_err(|_| "窗口状态不可用")?;
+    if state[slot(panel)?].closing(generation)
+        && let Some(target) = app.get_webview_window(panel)
+    {
+        let hwnd = target.hwnd().map_err(|e| e.to_string())?.0;
+        hide_panel(hwnd)?;
+    }
+    Ok(())
+}
+
+#[tauri::command]
+pub fn panel_hidden(window: WebviewWindow, generation: u32) -> Result<(), String> {
+    finish_close(window.app_handle(), window.label(), generation)
+}
+
 #[tauri::command]
 pub fn panel_visibility(
     window: WebviewWindow,
     panels: tauri::State<'_, Panels>,
     panel: String,
     open: bool,
+    animate: bool,
 ) -> Result<u32, String> {
     if window.label() != "main" {
         return Err("请从主窗口管理悬浮窗口".into());
@@ -188,11 +247,22 @@ pub fn panel_visibility(
     let generation = state[index].change(open);
     if !open && let Some(target) = window.app_handle().get_webview_window(&panel) {
         let hwnd = target.hwnd().map_err(|e| e.to_string())?.0;
-        // SAFETY: hide synchronously, including when the WebView isn't running JS.
-        unsafe {
-            ShowWindow(hwnd, SW_HIDE);
+        // Stop accepting input before the WebView begins fading. Exit prompts
+        // and reduced motion bypass the animation altogether.
+        // SAFETY: the handle belongs to the current target.
+        if !animate || unsafe { IsWindowVisible(hwnd) } == 0 || pass_through(hwnd, true).is_err() {
+            hide_panel(hwnd)?;
+        } else {
+            // A suspended WebView may never report the end of its transition.
+            let app = window.app_handle().clone();
+            tauri::async_runtime::spawn(async move {
+                tokio::time::sleep(std::time::Duration::from_millis(250)).await;
+                let handle = app.clone();
+                let _ = app.run_on_main_thread(move || {
+                    let _ = finish_close(&handle, &panel, generation);
+                });
+            });
         }
-        region(hwnd, None)?;
     }
     Ok(generation)
 }
@@ -242,6 +312,7 @@ pub fn set_chat_window(
         Some((rect.width, rect.height, window.scale_factor().map_err(err)?)),
     )?;
     if display_enabled(window.app_handle()) {
+        pass_through(hwnd, false)?;
         // SAFETY: automatic results and decisions must not activate the window.
         unsafe {
             if IsWindowVisible(hwnd) == 0 {
@@ -290,9 +361,14 @@ mod tests {
         let closed = panel.change(false);
         assert!(!panel.accepts(first));
         assert!(!panel.accepts(closed));
+        assert!(panel.closing(first));
         let next = panel.change(true);
+        assert!(!panel.closing(first));
         assert!(!panel.accepts(first));
         assert!(panel.accepts(next));
+        panel.change(false);
+        assert!(!panel.closing(first));
+        assert!(panel.closing(next));
     }
 
     #[test]
@@ -319,6 +395,16 @@ mod tests {
                 null(),
             );
             assert!(!hwnd.is_null());
+            let original = GetWindowLongW(hwnd, GWL_STYLE);
+            let extra = GetWindowLongW(hwnd, GWL_EXSTYLE) as u32;
+            super::pass_through(hwnd, true).unwrap();
+            assert_eq!(GetWindowLongW(hwnd, GWL_STYLE), original);
+            assert_eq!(
+                GetWindowLongW(hwnd, GWL_EXSTYLE) as u32,
+                extra | WS_EX_LAYERED | WS_EX_TRANSPARENT
+            );
+            super::pass_through(hwnd, false).unwrap();
+            assert_eq!(GetWindowLongW(hwnd, GWL_EXSTYLE) as u32, extra);
             let check = CreateRectRgn(0, 0, 0, 0);
             assert!(!check.is_null());
             for scale in [1.0, 1.5, 2.0] {

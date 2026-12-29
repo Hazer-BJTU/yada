@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { setImmediate as tick } from 'node:timers/promises'
 import { Conversation, memory } from '../src/conversation.ts'
+import { ChatAutoHide } from '../src/autoHide.ts'
 import { chatSnapshot, handleChat, type ChatCommand } from '../src/companionChat.ts'
 import { deliverSpeech } from '../src/dictation.ts'
 import { History } from '../src/history.ts'
@@ -322,6 +323,58 @@ test('browsing history replaces a bounded page while retaining live replies and 
   view.latest()
   assert.deepEqual(texts(), ['问4', '答4', '新回复'])
   assert.equal(view.mem.draft, '草稿')
+})
+
+test('a live turn waits only the remainder of 1500 ms after local submission', (t) => {
+  const { view, push } = desk()
+  let now = 100
+  t.mock.method(performance, 'now', () => now)
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const delay = new ChatAutoHide()
+  assert.ok(view.submit('查询', view.target))
+  const request = view.mem.deliveries.at(-1)!.request
+  now += 300
+  push('input_admitted', {}, 'run', 'w1', request)
+  now += 500
+  push('run_started', {}, 'run')
+  assert.equal(view.runSentAt, 100)
+  const hide = t.mock.fn()
+  delay.start(view.runSentAt!, hide)
+  t.mock.timers.tick(699)
+  assert.equal(hide.mock.callCount(), 0)
+  t.mock.timers.tick(1)
+  assert.equal(hide.mock.callCount(), 1)
+  now += 2200
+  view.submit('补充要求', view.target)
+  assert.equal(view.runSentAt, 100)
+  push('run_finished', { status: 'completed' }, 'run')
+  assert.equal(view.runSentAt, undefined)
+})
+
+test('manual interaction before or after run_started cancels this turn only', (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  let now = 200
+  t.mock.method(performance, 'now', () => now)
+  const delay = new ChatAutoHide()
+  const hide = t.mock.fn()
+  delay.interrupt()
+  delay.start(100, hide)
+  t.mock.timers.tick(2000)
+  assert.equal(hide.mock.callCount(), 0)
+  now = 3000
+  delay.start(now, hide)
+  delay.interrupt()
+  t.mock.timers.tick(2000)
+  assert.equal(hide.mock.callCount(), 0)
+  now = 6000
+  delay.start(now, hide)
+  delay.clear()
+  t.mock.timers.tick(2000)
+  assert.equal(hide.mock.callCount(), 0)
+  now = 9000
+  delay.start(7000, hide)
+  t.mock.timers.tick(1)
+  assert.equal(hide.mock.callCount(), 1)
 })
 
 test('auto-hide follows the live start and finish, never admission, history or a manual compact', () => {
