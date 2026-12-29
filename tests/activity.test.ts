@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { advance, resting, statusOf } from '../src/activity.ts'
 import { idleDelay, idleVariants, nextIdle } from '../src/character/idle.ts'
-import { behaviorFor, displayStatus, portraitStatus } from '../src/character/behavior.ts'
+import { behaviorFor, displayStatus } from '../src/character/behavior.ts'
 import type { Activity } from '../src/activity.ts'
 import type { Frame } from '../src/api.ts'
 
@@ -28,16 +28,16 @@ test('idle rotation can reach both alternatives and never repeats the current po
   }
 })
 
-test('presentation honors requests, buffered cues and previews without changing the activity', () => {
+test('requests and terminal outcomes override tool gestures independently of text playback', () => {
   assert.equal(displayStatus('working', 'question'), 'question')
   assert.equal(displayStatus('done', 'tool'), 'waiting')
   assert.equal(displayStatus('failed'), 'failed')
-  assert.equal(portraitStatus('waiting', 'thought'), 'waiting')
-  assert.equal(portraitStatus('question', 'command'), 'question')
-  assert.equal(portraitStatus('done', 'thought'), 'thinking')
-  assert.equal(portraitStatus('thinking', 'reply'), 'working')
-  assert.equal(portraitStatus('thinking', 'read'), 'working')
-  assert.equal(portraitStatus('idle', 'read', 'done'), 'done')
+  assert.equal(behaviorFor('waiting', 'default', 'edit'), 'attention.approval')
+  assert.equal(behaviorFor('question', 'default', 'command'), 'attention.question')
+  assert.equal(behaviorFor('done', 'default', 'agent.fork'), 'result.completed')
+  assert.equal(behaviorFor('thinking', 'default', 'read'), 'task.working.read')
+  assert.equal(behaviorFor('thinking', 'default'), 'task.thinking')
+  assert.equal(behaviorFor('working', 'default', 'tool'), 'task.working')
   assert.equal(behaviorFor('failed', 'default'), 'result.failed')
   assert.equal(behaviorFor('cancelled', 'smile'), 'result.cancelled')
 })

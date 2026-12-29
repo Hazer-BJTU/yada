@@ -11,7 +11,8 @@ test('the default selection is a generated text placeholder in every state', () 
   assert.equal(pack.id, 'default')
   assert.equal(pack.styles.length, 1)
   const [style] = pack.styles
-  assert.equal(Object.keys(style.bindings).length, 10)
+  assert.equal(selectFrame(style, 'task.working.agent.fork').asset, 'task_working_agent_fork')
+  assert.notEqual(selectFrame(style, 'task.thinking.reflect'), selectFrame(style, 'task.thinking'))
   for (const key of Object.keys(style.bindings)) {
     const url = style.assets[selectFrame(style, key).asset]
     assert.ok(typeof url === 'string' && url.startsWith('data:image/svg+xml,'))
@@ -33,10 +34,13 @@ for (const mode of ['production', 'no-whale']) {
       .map((item) => item.code)
       .join('\n')
 
-    assert.equal(images.length, mode === 'production' ? 14 : 0)
+    assert.equal(images.length, mode === 'production' ? 26 : 0)
     if (mode === 'production') {
       for (const style of ['chibi', 'anime']) {
-        for (const pose of ['base', 'smile', 'hair', 'ponder', 'observe', 'wait', 'done']) {
+        for (const pose of [
+          'base', 'smile', 'hair', 'ponder', 'observe', 'wait', 'done',
+          'reflect', 'reading', 'writing', 'terminal', 'communicate', 'snap',
+        ]) {
           const path = `artwork/deepseek-whale/${style}/${pose}.webp`
           const source = await readFile(path)
           assert.ok(images.some((img) => img.equals(source)), `Missing ${path}`)

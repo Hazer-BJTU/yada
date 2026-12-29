@@ -26,6 +26,7 @@ export const deliveryLabels: Record<DeliveryState, string> = {
 type Delivery = {
   request: string
   sentAt?: number
+  autoApproved?: boolean
   worker: string
   run: string
   text: string
@@ -328,6 +329,7 @@ export class Conversation {
       worker: this.worker,
       run,
       text,
+      autoApproved: options?.confirmation?.mode === 'approve',
       status: 'sending',
       sentAt: performance.now(),
     }

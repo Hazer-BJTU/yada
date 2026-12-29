@@ -5,8 +5,9 @@ import { activityLabels, type Status } from './activity'
 import { usePortraitAssets } from './character/assets'
 import { behaviorFor } from './character/behavior'
 import { useIdleVariant } from './character/idle'
-import { selectFrame } from './character/selector'
-import type { Frame } from './character/types'
+import type { Action } from './character/actions'
+import { useTaskFrame } from './character/variants'
+import type { Frame, Style } from './character/types'
 import { useAppearance } from './Companion'
 import {
   portraitLayout,
@@ -31,6 +32,8 @@ function draw(
   placement: ReturnType<typeof portraitLayout>,
   label: string,
   dark: boolean,
+  previous?: HTMLImageElement,
+  progress = 1,
 ) {
   const { bounds, dpi, faceRight } = placement
   const { width, height } = bounds
@@ -47,10 +50,20 @@ function draw(
   ctx.translate(width / 2, bar)
   if (frame.mirror && faceRight) ctx.scale(-1, 1)
   if (!frame.crop) {
-    const scale = Math.min(body / image.naturalHeight, width / image.naturalWidth)
-    const w = image.naturalWidth * scale,
-      h = image.naturalHeight * scale
-    ctx.drawImage(image, -w / 2, body - h, w, h)
+    const paint = (img: HTMLImageElement) => {
+      const scale = Math.min(body / img.naturalHeight, width / img.naturalWidth)
+      const w = img.naturalWidth * scale,
+        h = img.naturalHeight * scale
+      ctx.drawImage(img, -w / 2, body - h, w, h)
+    }
+    if (previous && progress < 1) {
+      // Add the two weighted premultiplied colors so opaque regions stay opaque.
+      ctx.globalAlpha = 1 - progress
+      paint(previous)
+      ctx.globalCompositeOperation = 'lighter'
+      ctx.globalAlpha = progress
+    }
+    paint(image)
   } else {
     const crop = frame.crop
     const w = (body * crop.width) / crop.height
@@ -103,6 +116,8 @@ export function usePortrait(
   prefs: Preferences,
   onError: (message: string) => void,
   attention = 0,
+  action?: Action,
+  run = '',
 ) {
   const { style, shuffle, floating } = useAppearance()
   const [move, relocate] = useState(0)
@@ -112,9 +127,19 @@ export function usePortrait(
   const { scale, resetPositions } = prefs
   const visible = floating && !avoid
   const { variant, shufflePose } = useIdleVariant(status === 'idle', visible, shuffle)
-  const frame = selectFrame(style, behaviorFor(status, variant))
+  const frame = useTaskFrame(style, behaviorFor(status, variant, action), visible, run)
   const source = style.assets[frame.asset]
   const load = usePortraitAssets(style, visible)
+  const working = status === 'working' || status === 'thinking'
+  const label =
+    prefs.bubbleMode !== 'off' && !(attention && prefs.decisionReminder === 'count')
+      ? ''
+      : attention
+        ? prefs.decisionReminder === 'count'
+          ? String(attention)
+          : '待处理 · ' + attention
+        : activityLabels[status] + (pending ? ' · 待合入 ' + pending : '')
+  const last = useRef<{ image: HTMLImageElement; style: Style; run: string; mirrored: boolean } | null>(null)
   const queue = useRef(Promise.resolve())
   useEffect(() => {
     const media = matchMedia('(prefers-color-scheme:dark)')
@@ -138,9 +163,11 @@ export function usePortrait(
   // focus, size and position. Only completed frames enter the native queue.
   useEffect(() => {
     let stale = false
+    let resume: (() => void) | undefined
     const render = async () => {
       if (stale) return
       if (!visible) {
+        last.current = null
         placed(undefined)
         return invoke<void>('hide_portrait')
       }
@@ -152,20 +179,36 @@ export function usePortrait(
       if (stale) return
       const old = readPosition('portrait', resetPositions)
       const layout = portraitLayout(!old && monitor ? [monitor] : screens, old, scale, style.bodyHeight)
-      const label =
-        prefs.bubbleMode !== 'off' && !(attention && prefs.decisionReminder === 'count')
-          ? ''
-          : attention
-            ? prefs.decisionReminder === 'count'
-              ? String(attention)
-              : '待处理 · ' + attention
-            : activityLabels[status] + (pending ? ' · 待合入 ' + pending : '')
+      const mirrored = !!frame.mirror && layout.faceRight
+      const previous = last.current
+      const canBlend = working && !frame.crop && !style.bodyHeight
+      const paint = ({ pixels, metrics }: ReturnType<typeof draw>) =>
+        invoke('paint_portrait', pixels, {
+          headers: { 'x-portrait': JSON.stringify({ ...metrics, attention: !!attention }) },
+        })
+      if (
+        canBlend && previous && previous.style === style && previous.run === run &&
+        previous.mirrored === mirrored && previous.image !== image &&
+        !matchMedia('(prefers-reduced-motion: reduce)').matches
+      ) {
+        const start = performance.now()
+        for (const fraction of [0.25, 0.5, 0.75]) {
+          await paint(draw(image, frame, layout, label, dark, previous.image, fraction))
+          if (stale) return
+          const delay = start + fraction * 144 - performance.now()
+          if (delay > 0) await new Promise<void>((resolve) => {
+            resume = resolve
+            window.setTimeout(resolve, delay)
+          })
+          if (stale) return
+          if (performance.now() - start >= 144) break
+        }
+      }
       const { pixels, metrics } = draw(image, frame, layout, label, dark)
       const head = portraitHead(layout, pixels, metrics.bar)
-      await invoke('paint_portrait', pixels, {
-        headers: { 'x-portrait': JSON.stringify({ ...metrics, attention: !!attention }) },
-      })
+      await paint({ pixels, metrics })
       if (!stale) {
+        last.current = canBlend ? { image, style, run, mirrored } : null
         rememberPosition('portrait', layout.bounds, resetPositions)
         placed({ layout: { ...layout, head }, frame })
       }
@@ -175,13 +218,11 @@ export function usePortrait(
         if (!stale) onError('人物图层更新失败。' + String(e))
       })
     }
-    const timer =
-      visible && (status === 'working' || status === 'thinking')
-        ? window.setTimeout(schedule, 85)
-        : undefined
+    const timer = visible && working ? window.setTimeout(schedule, 85) : undefined
     if (!timer) schedule()
     return () => {
       stale = true
+      resume?.()
       clearTimeout(timer)
     }
   }, [
@@ -189,13 +230,12 @@ export function usePortrait(
     move,
     resetPositions,
     scale,
-    style.bodyHeight,
+    style,
     dark,
-    status,
-    pending,
+    working,
+    run,
+    label,
     attention,
-    prefs.decisionReminder,
-    prefs.bubbleMode,
     frame,
     source,
     load,

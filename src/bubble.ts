@@ -1,4 +1,5 @@
 import type { Status } from './activity.ts'
+import { batchOf, description, type Action, type Batch } from './character/actions.ts'
 
 export const bubbleModes = {
   both: '思考、中间回复与动作',
@@ -24,6 +25,7 @@ export type BubbleLine = { kind: BubbleKind; text: string; dots?: boolean; until
 export type BubbleOptions = { bubbleMode: string; bubblePrivacy: boolean }
 export type Cue = BubbleLine & { until: number; action?: ActionHint }
 type ActionHint = {
+  action: Action
   kind: BubbleKind
   detail: string
   count: number
@@ -122,83 +124,29 @@ function filename(path: unknown, privacy: boolean) {
     return ''
   return name
 }
-function tool(call: unknown, privacy: boolean): Pick<ActionHint, 'kind' | 'detail'> {
-  const { name, arguments: fields } = (call ?? {}) as {
-    name?: string
-    arguments?: Record<string, unknown>
-  }
-  switch (name) {
-    case 'read_file':
-    case 'read_text':
-      return { kind: 'read', detail: filename(fields?.path, privacy) }
-    case 'str_replace_edit':
-    case 'write_file':
-    case 'edit_file':
-    case 'create_file':
-      return { kind: 'edit', detail: filename(fields?.path, privacy) }
-    case 'run_command':
-    case 'spawn_process':
-    case 'ptc_execute':
-    case 'send_process': {
-      const cmd = typeof fields?.command === 'string' ? fields.command.trim() : ''
-      const detail =
-        /^(?:(?:npm|yarn|pnpm|cargo|go|dotnet)(?: run)? test|(?:python -m )?pytest)(?:\s|$)/i.test(cmd)
-          ? '项目测试'
-          : /^(?:npm|yarn|pnpm|cargo|go|dotnet)(?: run)? build(?:\s|$)/i.test(cmd)
-            ? '项目构建'
-            : name === 'spawn_process'
-              ? '子进程'
-              : name === 'ptc_execute'
-                ? '脚本'
-                : '命令'
-      return { kind: 'command', detail }
-    }
-    case 'subagent_fork':
-    case 'subagent_send':
-    case 'subagent_receive':
-      return { kind: 'agent', detail: '' }
-    case 'computer_act':
-    case 'computer_observe':
-      return { kind: 'computer', detail: name === 'computer_observe' ? '查看桌面' : '操作桌面' }
-    default:
-      return { kind: 'tool', detail: '' }
-  }
-}
 function actionPreview(
   data: unknown,
+  action: Action,
   last: ActionHint | undefined,
   at: number,
   privacy: boolean,
 ): ActionHint | undefined {
-  if (!Array.isArray(data) || !data.length) return
-  const batch = data.filter((c) => typeof c?.name === 'string').map((c) => tool(c, privacy))
-  if (!batch.length) return
-  const first = batch[0]
-  const kind = batch.every((c) => c.kind === first.kind) ? first.kind : 'tool'
-  const count = batch.length + (last?.kind === kind && at - last.at < 950 ? last.count : 0)
-  return { kind, detail: count === 1 ? first.detail : '', count, at }
+  if (!Array.isArray(data)) return
+  const calls = data.filter((c) => typeof c?.name === 'string')
+  if (!calls.length) return
+  const [kind, label] = description(action)
+  const count = calls.length + (last?.action === action && at - last.at < 950 ? last.count : 0)
+  const file = count === 1 && (action === 'read' || action === 'edit')
+    ? filename(calls[0].arguments?.path, privacy)
+    : ''
+  const detail = file ? (action === 'read' ? '读取 ' : '修改 ') + file : label
+  return { action, kind, detail, count, at }
 }
-function describeAction(h: ActionHint) {
-  const { kind, count, detail } = h
-  const multi = count > 1
-  switch (kind) {
-    case 'read':
-      return multi ? '读取 ' + count + ' 个文件' : '读取' + (detail ? ' ' + detail : '文件')
-    case 'edit':
-      return multi ? '处理 ' + count + ' 项文件修改' : '修改' + (detail ? ' ' + detail : '文件')
-    case 'command':
-      return multi
-        ? '处理 ' + count + ' 项命令请求'
-        : detail === '子进程'
-          ? '启动子进程'
-          : '运行' + detail
-    case 'agent':
-      return multi ? '处理 ' + count + ' 项子代理请求' : '与子代理协作'
-    case 'computer':
-      return detail || '操作桌面'
-    default:
-      return multi ? '处理 ' + count + ' 项工具请求' : '调用工具'
-  }
+function describeAction({ action, count, detail }: ActionHint) {
+  if (count === 1) return detail
+  if (action === 'read') return '读取 ' + count + ' 个文件'
+  if (action === 'edit') return '处理 ' + count + ' 项文件修改'
+  return detail + '（' + count + ' 次）'
 }
 
 // Keep the current cue and two more. In a burst, preserve model text
@@ -214,7 +162,7 @@ export function enqueue(
   const live = cues?.filter((c) => c.until > now) ?? []
   const last = live.at(-1)
   if (last?.kind === line.kind && last.text === line.text) return live
-  if (action && last?.action?.kind === action.kind && action.at - last.action.at < 950) {
+  if (action && last?.action?.action === action.action && action.at - last.action.at < 950) {
     live[live.length - 1] = { ...line, action, until: last.until }
     return live
   }
@@ -237,17 +185,19 @@ export function enqueueAction(
   now: number,
   options?: BubbleOptions,
   approved = false,
+  batch: Batch = batchOf(data),
 ) {
   if (!options || !canDescribe(options.bubbleMode)) return cues
   const prev = cues?.at(-1)
   const action = actionPreview(
     data,
+    batch.action,
     prev && prev.until > now ? prev.action : undefined,
     now,
     options.bubblePrivacy,
   )
   if (!action) return cues
-  const proposed = !approved && Array.isArray(data) && data.some((c) => c?.security === 'require_confirm')
+  const proposed = !approved && batch.proposed
   return enqueue(
     cues,
     { kind: action.kind, text: (proposed ? '准备' : '正在') + describeAction(action) },

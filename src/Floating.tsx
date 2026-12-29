@@ -13,7 +13,9 @@ import { invoke } from '@tauri-apps/api/core'
 import { availableMonitors, getCurrentWindow } from '@tauri-apps/api/window'
 import { chatLayout, portraitLayout, readPosition, rememberPosition, type Screen } from './windowLayout'
 import { usePortrait } from './portrait'
-import { displayStatus, portraitStatus } from './character/behavior'
+import { displayStatus } from './character/behavior'
+import { actionFor, schedule } from './character/scheduler'
+import type { Action as ToolAction } from './character/actions'
 import { ChatAutoHide } from './autoHide'
 import { describe, feed } from './api'
 import { chatSnapshot, handleChat, type ChatSnapshot, type ChatEvent } from './companionChat'
@@ -72,15 +74,24 @@ type View = {
   chat?: ChatSnapshot
 }
 
-function useStatus(session: string, worker: string | undefined, prefs: Preferences, suppressed: boolean) {
+function useStatus(chat: Conversation | undefined, prefs: Preferences, suppressed: boolean) {
+  const session = chat?.session.connected ? chat.id : ''
+  const worker = chat?.worker
   const [activity, setActivity] = useState(resting)
   const { bubbleMode, bubblePrivacy } = prefs
   const receive = useEffectEvent((event: Event) => {
     const frame = (event as CustomEvent<Frame>).detail
     if (frame.envelope && worker && frame.envelope.worker_id !== worker) return
+    if (frame.confirmation?.worker_id && worker && frame.confirmation.worker_id !== worker) return
     const now = Date.now()
     const options = suppressed ? undefined : { bubbleMode, bubblePrivacy }
-    setActivity((old) => advance(old, session, frame, options, now))
+    const env = frame.envelope
+    const autoApproved = (env?.event === 'input_admitted' || env?.event === 'run_started') &&
+      chat?.mem.deliveries.some((d) => d.worker === worker && d.request === env.request_id && d.autoApproved)
+    setActivity((old) => {
+      const next = advance(old, session, frame, options, now, autoApproved)
+      return suppressed && next.hold ? { ...next, hold: undefined } : next
+    })
   })
   useLayoutEffect(() => {
     setActivity(resting)
@@ -91,6 +102,19 @@ function useStatus(session: string, worker: string | undefined, prefs: Preferenc
   useLayoutEffect(() => {
     setActivity((old) => (old.cues || old.paused ? { ...old, cues: undefined, paused: undefined } : old))
   }, [bubbleMode, bubblePrivacy, suppressed])
+  const hold = activity.hold
+  useEffect(() => {
+    if (!hold) return
+    if (suppressed) {
+      setActivity((old) => ({ ...old, hold: undefined }))
+      return
+    }
+    const timer = window.setTimeout(() => {
+      const now = Math.max(Date.now(), hold.until)
+      setActivity((old) => old.hold === hold ? { ...old, hold: schedule(hold, old.batch, now) } : old)
+    }, Math.max(0, hold.until - Date.now()))
+    return () => clearTimeout(timer)
+  }, [hold, suppressed])
   const cue = suppressed ? undefined : activity.cues?.[0]
   useEffect(() => {
     if (!cue) return
@@ -112,7 +136,7 @@ function useStatus(session: string, worker: string | undefined, prefs: Preferenc
     )
     return () => clearTimeout(timeout)
   }, [activity, status, cue])
-  return { phase: status, cue }
+  return { phase: status, cue, action: actionFor(activity.batch, hold), run: activity.run }
 }
 
 // A local preview never issues a Hub request. Any real activity takes precedence.
@@ -120,7 +144,7 @@ function useBubblePreview(allowed: boolean) {
   const [demo, setDemo] = useState<{ prefs: Preferences; step: number }>()
   const sample = allowed ? demo : undefined
   const mode = sample?.prefs.bubbleMode ?? 'off'
-  const stages: { status: Status; ms: number; line?: BubbleLine }[] = [
+  const stages: { status: Status; ms: number; line?: BubbleLine; action?: ToolAction }[] = [
     { status: 'thinking', ms: 1350 },
     ...(canThink(mode)
       ? [
@@ -143,12 +167,14 @@ function useBubblePreview(allowed: boolean) {
     {
       status: 'working',
       ms: 2200,
+      action: 'read',
       line: canDescribe(mode) ? { kind: 'read', text: '正在读取 package.json' } : undefined,
     },
     { status: 'waiting', ms: 1900, line: { kind: 'wait', text: '等待确认（示例）' } },
     {
       status: 'working',
       ms: 2200,
+      action: 'command.test',
       line: canDescribe(mode) ? { kind: 'command', text: '正在运行项目测试' } : undefined,
     },
     { status: 'done', ms: 2200 },
@@ -226,9 +252,8 @@ export function useDesktopAssistant(
   }, [completedRun, editor])
   const opened = !!(expanded && chat)
   const generation = usePanelVisibility('conversation', opened && !exitPrompt, onError, exitPrompt)
-  const { phase, cue } = useStatus(
-    chat?.session.connected ? chat.id : '',
-    chat?.worker,
+  const { phase, cue, action, run } = useStatus(
+    chat,
     prefs,
     !floating || avoiding || items.some((i) => i.kind === 'tool' && i.child),
   )
@@ -241,12 +266,14 @@ export function useDesktopAssistant(
       ? undefined
       : bubbleLine(status, prefs.bubbleMode, items.length, cue)
   const { shufflePose, position, systemDark } = usePortrait(
-    portraitStatus(status, cue?.kind, demo.stage?.status),
+    demo.stage?.status ?? status,
     chat?.pending ?? 0,
     avoiding,
     prefs,
     onError,
     items.length,
+    demo.stage?.action ?? action,
+    run,
   )
   const skin = useMemo(() => panelAppearance(prefs), [prefs])
   const review = useMemo(

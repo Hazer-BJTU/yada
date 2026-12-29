@@ -41,9 +41,13 @@ test('the whale directory imports directly as a ZIP with both styles and attribu
     ['chibi', 'anime'],
   )
   for (const style of pack.styles) {
-    assert.equal(new Set(Object.values(style.assets)).size, 7)
-    assert.equal(Object.keys(style.frames).length, 7)
-    assert.equal(Object.keys(style.bindings).length, 10)
+    assert.equal(new Set(Object.values(style.assets)).size, 13)
+    assert.equal(Object.keys(style.frames).length, 13)
+    assert.equal(selectFrame(style, 'task.working.agent.fork').asset, 'snap')
+    assert.equal(selectFrame(style, 'task.working.agent.send').asset, 'communicate')
+    assert.equal(selectFrame(style, 'task.working.agent.export').asset, 'writing')
+    assert.equal(selectFrame(style, 'task.working.command.watch').asset, 'observe')
+    assert.equal(selectFrame(style, 'task.working.monitor.poll.check').asset, 'terminal')
     for (const src of Object.values(style.assets)) {
       assert.ok(src instanceof Blob)
       assert.equal(src.type, 'image/webp')
