@@ -14,7 +14,17 @@ export default defineConfig(({ mode }) => ({
     host: '127.0.0.1',
     port: 1420,
     strictPort: true,
-    watch: { ignored: ['**/src-tauri/**', '**/.archive/**'] },
+    watch: {
+      // Watch nested character assets without traversing build and runtime caches.
+      ignored: [
+        '**/src-tauri/**',
+        '**/asr/target/**',
+        '**/build/**',
+        '**/dist-no-whale/**',
+        '**/.runtime/**',
+        '**/.archive/**',
+      ],
+    },
     fs: { deny: ['.env', '.env.*', '*.{crt,pem}', '**/.git/**', '**/.archive/**'] },
   },
   clearScreen: false,

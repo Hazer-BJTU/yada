@@ -1,21 +1,21 @@
 # 桌面助手立绘与姿态图
 
-桌宠立绘与姿态图由 ChatGPT 内置图像工具生成。每位角色的目录下，`anime.png` 和 `chibi.png` 是原始站姿，`anime-poses.png` 和 `chibi-poses.png` 各包含六种姿态。
+桌宠立绘与姿态图由 ChatGPT 内置图像工具生成。每位角色的 `anime/` 和 `chibi/` 目录分别存放动漫与 Q 版素材。`base.png` 是原始站姿，`poses.png` 包含六种姿态。
 
 ### 立绘与姿态图
 
 | 角色 | 动漫立绘 | Q 版 |
 | --- | --- | --- |
-| 默认形象 · AI 生成 | [站姿](default/anime.png) · [六格图](default/anime-poses.png) | [站姿](default/chibi.png) · [六格图](default/chibi-poses.png) |
-| [DeepSeek 鲸鱼娘 · 来源与许可](deepseek-whale/CREDITS.txt) | [站姿](deepseek-whale/anime.png) · [六格图](deepseek-whale/anime-poses.png) | [站姿](deepseek-whale/chibi.png) · [六格图](deepseek-whale/chibi-poses.png) |
+| 默认形象 · AI 生成 | [站姿](default/anime/base.png) · [六格图](default/anime/poses.png) | [站姿](default/chibi/base.png) · [六格图](default/chibi/poses.png) |
+| [DeepSeek 鲸鱼娘 · 来源与许可](deepseek-whale/CREDITS.txt) | [站姿](deepseek-whale/anime/base.png) · [六格图](deepseek-whale/anime/poses.png) | [站姿](deepseek-whale/chibi/base.png) · [六格图](deepseek-whale/chibi/poses.png) |
 
-每张六格图的上排从左到右为闭眼微笑、整理头发、思考，下排为抱臂观察、等待确认、完成。图中的人物均保持原始宽高比。各目录的 `layout.ts` 按像素记录双脚中点的横坐标、发顶纵坐标和鞋底纵坐标。替换图片后更新这三个数值和图片尺寸，再运行 `npm test` 检查对齐和裁切。
+每张六格图的上排从左到右为闭眼微笑、整理头发、思考，下排为抱臂观察、等待确认、完成。图中的人物均保持原始宽高比。每个角色的 `character.json` 在 `frames` 中用 `bounds` 按像素记录双脚中点的横坐标、发顶纵坐标和鞋底纵坐标。替换图片后更新坐标，再运行 `npm test` 检查对齐和裁切。
 
 使用下方提示词时，每个角色单独开一段对话。先生成单人动漫立绘，以这张图为唯一参考生成 Q 版。定稿步骤使用同画风的两张附件，链接指向定稿前的六格图和对应站姿。[初版六格图的生成记录](https://github.com/Hazer-BJTU/yada/blob/c7a988d9f7779e0411a358e3596509befacb01cb/artwork/PROMPTS.md)保存在 Git 历史中。
 
 ## 默认形象 · AI 生成
 
-### [动漫立绘](default/anime.png)
+### [动漫立绘](default/anime/base.png)
 
 ```text
 一张可直接用于桌面助手的原创日系动漫全身立绘，真正透明背景 PNG。只画一个人。她是一位二十多岁的年轻成年女性，日常穿搭，气质安静亲切。最重要的是漂亮的长发、干净好看的脸和朴素的黑白穿搭。不戴眼镜。
@@ -25,7 +25,7 @@
 不要眼镜、动物特征、发饰、耳饰、项链、领带、领结、腰带、徽章、外套或任何多余配件。双手空空，不要书、包、道具、场景、地面、投影、贴纸描白边、发光特效、背景色块、白底、透明棋盘格、文字、标志、签名、水印、对照图或多视角。
 ```
 
-### [Q 版](default/chibi.png)
+### [Q 版](default/chibi/base.png)
 
 ```text
 请把附图中的同一位成年女性画成一张精美、清爽的 Q 版桌面助手全身立绘。唯一参考是附图。保留人物的长发、衣着、姿态和表情，只改变头身比例和相应的线条细节。重新画成约 2.5 头身，圆润大头，小巧身体，大而清澈的深棕色眼睛，淡淡的红晕，轻松温柔的微笑，看向观者。柔顺的黑色长直发一定要长，散落到腰以下，轻薄的自然刘海，肩前的发束和两侧发梢的微弯与附图一致。头发有细腻的冷灰色高光。绝对不要眼镜。
@@ -36,7 +36,7 @@
 <details>
 <summary>动漫立绘六格定稿提示词</summary>
 
-附件 1 为[原六格图](https://github.com/Hazer-BJTU/yada/blob/d9fc9cbdbc3ca96899827312607f415aac18d92f/artwork/default/anime-poses.png)，附件 2 为[单人站姿](default/anime.png)。[查看正式姿态图](default/anime-poses.png)。
+附件 1 为[原六格图](https://github.com/Hazer-BJTU/yada/blob/d9fc9cbdbc3ca96899827312607f415aac18d92f/artwork/default/anime-poses.png)，附件 2 为[单人站姿](default/anime/base.png)。[查看正式姿态图](default/anime/poses.png)。
 
 ```text
 请对附件 1 做精确局部修改，只改左下角这一位的手臂和视线。返回完整的附件 1 六格透明 PNG，保留它原有的宽高比、三列两行的布局、间距与画风。附件 2 是同一个角色的单人站姿原图，仅用作核对头身比例、五官和服装。附件 2 不出现在输出里。
@@ -50,7 +50,7 @@
 <details>
 <summary>Q 版六格定稿提示词</summary>
 
-附件 1 为[原六格图](https://github.com/Hazer-BJTU/yada/blob/d9fc9cbdbc3ca96899827312607f415aac18d92f/artwork/default/chibi-poses.png)，附件 2 为[单人站姿](default/chibi.png)。[查看正式姿态图](default/chibi-poses.png)。
+附件 1 为[原六格图](https://github.com/Hazer-BJTU/yada/blob/d9fc9cbdbc3ca96899827312607f415aac18d92f/artwork/default/chibi-poses.png)，附件 2 为[单人站姿](default/chibi/base.png)。[查看正式姿态图](default/chibi/poses.png)。
 
 ```text
 请对附件 1 做精确局部修改，只改左下角这一位的手臂和视线。返回完整的附件 1 六格透明 PNG，保留它原有的宽高比、三列两行的布局、间距与画风。附件 2 是同一个角色的单人站姿原图，仅用作核对头身比例、五官和服装。附件 2 不出现在输出里。
@@ -65,7 +65,7 @@
 
 [原设、二次设计、参考图与改动记录](deepseek-whale/CREDITS.txt) · [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/deed.zh-hans)
 
-### [动漫立绘](deepseek-whale/anime.png)
+### [动漫立绘](deepseek-whale/anime/base.png)
 
 ```text
 用途：Windows 透明悬浮助手的静态全身人物立绘。请直接绘制单个角色。竖幅 2:3，背景必须真正透明（PNG alpha，人物外所有像素透明）。清晰干净的整身剪影，画面中央站立，脸看向观者，头顶发丝和两只鞋完整，四周留 5–8% 透明安全边距，脚底基线在画幅约 94% 高处。全身高度约 6 至 6.5 个头的自然日系动漫成年女性比例，表情亲切、聪慧、略带微笑，眼睛有层次感，鼻嘴线细致。高完成度清爽日式动画立绘，干净深色彩线，优雅而适度的发丝分组，通透赛璐璐明暗与柔和反光，布料有明确体积，细节集中在头部和领口，缩到 144 像素仍能认出轮廓。日常、端庄、完整着装。
@@ -73,7 +73,7 @@
 严格限制：仅一人，一张全身立绘。不要画场景、地面、阴影投影、背光光圈、漂浮装饰、底座、背景图案、任何文字、字母、品牌标志、软件界面、签名、水印或白色贴纸边。不要拼贴，不要多视图，不要示意透明的棋盘格。
 ```
 
-### [Q 版](deepseek-whale/chibi.png)
+### [Q 版](deepseek-whale/chibi/base.png)
 
 ```text
 将附图中的同一位角色重新绘制为一张独立的 Q 版透明桌面立绘。附图是身份、服装、配色和左右方位的唯一参考。重画为 2.4 至 2.6 头身的精美日式 chibi 大头小身比例，大眼睛，柔软脸颊，认真的小微笑，明亮干净的赛璐璐光影，深色细外轮廓，内部分组简练，缩小到 144 px 依然清楚。保持同一个角色的职业与气质、完全相同的直立姿势、手的位置和视线方向。简化蕾丝和小饰品但保留关键特征，服装仍完整端庄。整个人在画面横向居中，头顶与鞋底完整、各留 6% 通明边距，双脚都能看清。用接近正方形的竖画幅，确保道具、发丝、尾巴都在框内。只绘制一位角色。透明背景 PNG，角色外是真实 alpha=0，角色本身不透明，不要底座、阴影、背景光晕、描白贴纸边、漂浮装饰、格子、标注、文字、徽标、水印或原图对照。
@@ -83,7 +83,7 @@
 <details>
 <summary>动漫立绘六格定稿提示词</summary>
 
-附件 1 为[原六格图](https://github.com/Hazer-BJTU/yada/blob/d9fc9cbdbc3ca96899827312607f415aac18d92f/artwork/deepseek-whale/anime-poses.png)，附件 2 为[单人站姿](deepseek-whale/anime.png)。[查看正式姿态图](deepseek-whale/anime-poses.png)。
+附件 1 为[原六格图](https://github.com/Hazer-BJTU/yada/blob/d9fc9cbdbc3ca96899827312607f415aac18d92f/artwork/deepseek-whale/anime-poses.png)，附件 2 为[单人站姿](deepseek-whale/anime/base.png)。[查看正式姿态图](deepseek-whale/anime/poses.png)。
 
 ```text
 请对附件 1 做精确局部修改，只改左下角这一位的手臂和视线。返回完整的附件 1 六格透明 PNG，保留它原有的宽高比、三列两行的布局、间距与画风。附件 2 是同一个角色的单人站姿原图，仅用作核对头身比例、五官和服装。附件 2 不出现在输出里。
@@ -97,7 +97,7 @@
 <details>
 <summary>Q 版六格定稿提示词</summary>
 
-附件 1 为[原六格图](https://github.com/Hazer-BJTU/yada/blob/d9fc9cbdbc3ca96899827312607f415aac18d92f/artwork/deepseek-whale/chibi-poses.png)，附件 2 为[单人站姿](deepseek-whale/chibi.png)。[查看正式姿态图](deepseek-whale/chibi-poses.png)。
+附件 1 为[原六格图](https://github.com/Hazer-BJTU/yada/blob/d9fc9cbdbc3ca96899827312607f415aac18d92f/artwork/deepseek-whale/chibi-poses.png)，附件 2 为[单人站姿](deepseek-whale/chibi/base.png)。[查看正式姿态图](deepseek-whale/chibi/poses.png)。
 
 ```text
 请对附件 1 做精确局部修改，只改左下角这一位的手臂和视线。返回完整的附件 1 六格透明 PNG，保留它原有的宽高比、三列两行的布局、间距与画风。附件 2 是同一个角色的单人站姿原图，仅用作核对头身比例、五官和服装。附件 2 不出现在输出里。

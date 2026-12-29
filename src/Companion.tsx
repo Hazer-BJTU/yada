@@ -2,6 +2,7 @@ import {
   createContext,
   useContext,
   useEffect,
+  useId,
   useLayoutEffect,
   useRef,
   useState,
@@ -10,6 +11,7 @@ import {
 import { Image, Trash2, Upload, X } from 'lucide-react'
 import { portraits } from '@artwork'
 import { creditLabels, type Character } from '../artwork/pack'
+import { selectFrame } from './character/selector'
 import { library } from './personal'
 
 type Selection = { id: string; style: string; floating: boolean; shuffle: boolean }
@@ -47,16 +49,37 @@ export const useAppearance = () => useContext(Appearance)
 
 export function Companion() {
   const { portrait, style } = useAppearance()
-  const ref = useRef<HTMLImageElement>(null)
-  const src = style.poses.idle.src
+  const idle = selectFrame(style, 'idle.default')
+  const src = style.assets[idle.asset]
+  const clip = useId()
+  const [url, setUrl] = useState('')
   useLayoutEffect(() => {
     const url = typeof src === 'string' ? src : URL.createObjectURL(src)
-    ref.current!.src = url
+    setUrl(url)
     return () => {
       if (typeof src !== 'string') URL.revokeObjectURL(url)
     }
   }, [src])
-  return <img ref={ref} className="portrait" alt={portrait.name} draggable={false} />
+  // Keep the original framing of standalone portraits in the welcome view.
+  // A shared sheet must expose only its default pose.
+  if (idle.crop && Object.values(style.frames).some((f) => f !== idle && style.assets[f.asset] === src)) {
+    const { left, top, width, height } = idle.crop
+    return (
+      <svg
+        className="portrait"
+        role="img"
+        aria-label={portrait.name}
+        viewBox={`${left} ${top} ${width} ${height}`}
+        preserveAspectRatio="xMidYMax meet"
+      >
+        <clipPath id={clip}>
+          <rect x={left} y={top} width={width} height={height} />
+        </clipPath>
+        <image href={url || undefined} clipPath={`url(#${clip})`} />
+      </svg>
+    )
+  }
+  return <img src={url || undefined} className="portrait" alt={portrait.name} draggable={false} />
 }
 
 export function AppearanceButton({ label = false }: { label?: boolean }) {

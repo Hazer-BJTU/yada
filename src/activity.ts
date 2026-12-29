@@ -1,20 +1,6 @@
 import type { Frame } from './api.ts'
 import { enqueueAction, enqueueResponse, settled, type Cue, type BubbleOptions } from './bubble.ts'
 
-export const idlePoses = ['idle', 'smile', 'hair'] as const
-export type IdlePose = (typeof idlePoses)[number]
-export const poseNames = [...idlePoses, 'thinking', 'working', 'waiting', 'done'] as const
-export type Pose = (typeof poseNames)[number]
-
-export function nextIdle(current: IdlePose, random = Math.random): IdlePose {
-  const other = idlePoses.filter((p) => p !== current)
-  return other[Math.floor(random() * other.length)]
-}
-
-export function idleDelay(pose: IdlePose, random = Math.random) {
-  return pose === 'idle' ? 15000 + random() * 15000 : 5000 + random() * 5000
-}
-
 export const activityLabels = {
   idle: '',
   thinking: '思考中…',
@@ -40,20 +26,6 @@ export function statusOf(activity: Activity): Status {
   if (activity.approvals.length) return 'waiting'
   if (activity.question) return 'question'
   return activity.phase
-}
-
-export function poseFor(status: Status, idle: IdlePose): Pose {
-  switch (status) {
-    case 'idle':
-      return idle
-    case 'cancelled':
-      return 'idle'
-    case 'failed':
-    case 'question':
-      return 'waiting'
-    default:
-      return status
-  }
 }
 
 function worker(

@@ -1,5 +1,6 @@
 import { unzipSync } from 'fflate'
 import { character, type Character } from '../artwork/pack.ts'
+import type { Source } from './character/types.ts'
 
 const imageLimit = 4 * 1024 * 1024
 const packLimit = 32 * 1024 * 1024
@@ -69,31 +70,39 @@ export async function importCharacter(file: File) {
     ? unpack(bytes)
     : character(
         {
-          version: 1,
+          version: 2,
           id: crypto.randomUUID(),
           name: file.name.replace(/\.[^.]*$/, '').slice(0, 80),
-          styles: { original: { name: '原图', poses: { idle: file.name } } },
+          styles: {
+            original: {
+              name: '原图',
+              assets: { base: file.name },
+              frames: { stand: { asset: 'base' } },
+              bindings: { 'idle.default': 'stand' },
+            },
+          },
         },
         new Map([[file.name, picture(file.name, bytes)]]),
       )
   // Decode each referenced image once before allowing any local changes.
-  const sizes = new Map<Blob, { width: number; height: number }>()
+  const sizes = new Map<Source, { width: number; height: number }>()
   let pixels = 0
   for (const style of pack.styles) {
-    for (const { src, crop } of Object.values(style.poses)) {
+    for (const src of Object.values(style.assets)) {
       if (!(src instanceof Blob)) throw Error('角色图片无效')
-      let size = sizes.get(src)
-      if (!size) {
-        const image = await createImageBitmap(src).catch(() => {
-          throw Error('无法解码角色图片，请检查 PNG 或 WebP 文件是否完整')
-        })
-        size = { width: image.width, height: image.height }
-        image.close()
-        pixels += size.width * size.height
-        if (Math.max(size.width, size.height) > 4096 || pixels > 32 * 1024 * 1024)
-          throw Error('图片边长不能超过 4096 像素，角色包总像素不能超过 32 MP')
-        sizes.set(src, size)
-      }
+      if (sizes.has(src)) continue
+      const image = await createImageBitmap(src).catch(() => {
+        throw Error('无法解码角色图片，请检查 PNG 或 WebP 文件是否完整')
+      })
+      const size = { width: image.width, height: image.height }
+      image.close()
+      pixels += size.width * size.height
+      if (Math.max(size.width, size.height) > 4096 || pixels > 32 * 1024 * 1024)
+        throw Error('图片边长不能超过 4096 像素，角色包总像素不能超过 32 MP')
+      sizes.set(src, size)
+    }
+    for (const { asset, crop } of Object.values(style.frames)) {
+      const size = sizes.get(style.assets[asset])!
       if (
         crop &&
         (crop.left + crop.width / 2 >= size.width || crop.top + 0.99 * crop.height > size.height + 0.01)

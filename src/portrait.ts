@@ -1,16 +1,12 @@
 import { useEffect, useRef, useState } from 'react'
 import { invoke } from '@tauri-apps/api/core'
 import { availableMonitors, currentMonitor, getCurrentWindow } from '@tauri-apps/api/window'
-import type { Frame, Source } from '../artwork/pack'
-import {
-  activityLabels,
-  idleDelay,
-  nextIdle,
-  poseFor,
-  type IdlePose,
-  type Status,
-  type Pose,
-} from './activity'
+import { activityLabels, type Status } from './activity'
+import { usePortraitAssets } from './character/assets'
+import { behaviorFor } from './character/behavior'
+import { useIdleVariant } from './character/idle'
+import { selectFrame } from './character/selector'
+import type { Frame } from './character/types'
 import { useAppearance } from './Companion'
 import {
   portraitLayout,
@@ -28,17 +24,6 @@ const icons = [
   'M3 5H6C10 5 14 19 18 19H21M17 15L21 19L17 23M3 19H6C8 19 9 16 10 15M14 9C15 7 16 5 18 5H21M17 1L21 5L17 9',
   'M5 5L19 19M5 19L19 5',
 ].map((path) => new Path2D(path))
-
-async function load(src: Source) {
-  const image = new Image()
-  image.src = typeof src === 'string' ? src : URL.createObjectURL(src)
-  try {
-    await image.decode()
-    return image
-  } finally {
-    if (typeof src !== 'string') URL.revokeObjectURL(image.src)
-  }
-}
 
 function draw(
   image: HTMLImageElement,
@@ -120,16 +105,16 @@ export function usePortrait(
   attention = 0,
 ) {
   const { style, shuffle, floating } = useAppearance()
-  const [idle, setIdle] = useState<IdlePose>('idle')
   const [move, relocate] = useState(0)
-  const [position, placed] = useState<PortraitPosition & { pose: Pose }>()
+  const [position, placed] = useState<{ layout: PortraitPosition; frame: Frame }>()
   const [systemDark, changeMode] = useState(() => matchMedia('(prefers-color-scheme:dark)').matches)
   const dark = prefs.theme === 'system' ? systemDark : prefs.theme === 'dark'
   const { scale, resetPositions } = prefs
   const visible = floating && !avoid
-  const target = poseFor(status, idle)
-  const frame = style.poses[target]
-  const cache = useRef(new Map<Source, Promise<HTMLImageElement>>())
+  const { variant, shufflePose } = useIdleVariant(status === 'idle', visible, shuffle)
+  const frame = selectFrame(style, behaviorFor(status, variant))
+  const source = style.assets[frame.asset]
+  const load = usePortraitAssets(style, visible)
   const queue = useRef(Promise.resolve())
   useEffect(() => {
     const media = matchMedia('(prefers-color-scheme:dark)')
@@ -149,26 +134,6 @@ export function usePortrait(
       void moved.then((off) => off())
     }
   }, [resetPositions])
-  useEffect(() => {
-    cache.current.clear()
-    if (!visible) return
-    for (const src of new Set(Object.values(style.poses).map((p) => p.src))) {
-      const image = load(src)
-      cache.current.set(src, image)
-      void image.catch(() => {
-        if (cache.current.get(src) === image) cache.current.delete(src)
-      })
-    }
-  }, [style, visible])
-  useEffect(() => {
-    if (!visible || status !== 'idle' || !shuffle) return
-    const timeout = window.setTimeout(() => setIdle(nextIdle(idle)), idleDelay(idle))
-    return () => clearTimeout(timeout)
-  }, [visible, status, shuffle, idle])
-  useEffect(() => {
-    if (status !== 'idle' || !shuffle) setIdle('idle')
-  }, [status, shuffle])
-
   // The render dependencies intentionally exclude chat visibility, content,
   // focus, size and position. Only completed frames enter the native queue.
   useEffect(() => {
@@ -179,10 +144,8 @@ export function usePortrait(
         placed(undefined)
         return invoke<void>('hide_portrait')
       }
-      const src = frame.src
-      if (!cache.current.has(src)) cache.current.set(src, load(src))
       const [image, screens, monitor] = await Promise.all([
-        cache.current.get(src)!,
+        load(source),
         availableMonitors(),
         currentMonitor(),
       ])
@@ -204,7 +167,7 @@ export function usePortrait(
       })
       if (!stale) {
         rememberPosition('portrait', layout.bounds, resetPositions)
-        placed({ ...layout, head, pose: target })
+        placed({ layout: { ...layout, head }, frame })
       }
     }
     const schedule = () => {
@@ -233,12 +196,10 @@ export function usePortrait(
     prefs.decisionReminder,
     prefs.bubbleMode,
     frame,
-    target,
+    source,
+    load,
     onError,
   ])
-  function shufflePose() {
-    if (status === 'idle') setIdle((old) => nextIdle(old))
-  }
-  const anchor = visible && position ? { ...position, ready: position.pose === target } : undefined
+  const anchor = visible && position ? { ...position.layout, ready: position.frame === frame } : undefined
   return { shufflePose, position: anchor, systemDark }
 }

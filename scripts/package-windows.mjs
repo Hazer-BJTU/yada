@@ -52,12 +52,23 @@ run(process.execPath, [
 const exe = join(dist, bin + '.exe')
 const web = join(root, whale ? 'dist' : 'dist-no-whale', 'assets')
 const assets = readdirSync(web)
+// Vite can deduplicate identical files and rename same-named images from
+// different styles. Verify the actual content selected by these manifests.
+const expectedImages = new Set()
+for (const role of whale ? ['default', 'deepseek-whale'] : ['default']) {
+  const dir = join(root, 'artwork', role)
+  const pack = JSON.parse(readFileSync(join(dir, 'character.json'), 'utf8'))
+  for (const style of Object.values(pack.styles)) {
+    for (const file of Object.values(style.assets)) expectedImages.add(sha(join(dir, file)))
+  }
+}
+const images = assets.filter((name) => /\.(png|webp)$/i.test(name))
+assert.deepEqual(new Set(images.map((name) => sha(join(web, name)))), expectedImages)
 function verifyDesktop(path) {
   const embedded = verifyIcon(path).toString('latin1')
   if (
     !embedded.includes('speech-worklet.js') ||
-    !assets.every((name) => embedded.includes('assets/' + name)) ||
-    assets.filter((name) => name.endsWith('.png')).length !== (whale ? 8 : 4)
+    !assets.every((name) => embedded.includes('assets/' + name))
   )
     throw Error('Desktop and UI builds do not match: ' + path)
 }

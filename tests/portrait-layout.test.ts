@@ -3,8 +3,16 @@ import { readFile } from 'node:fs/promises'
 import { test } from 'node:test'
 import { PNG } from 'pngjs'
 import { character } from '../artwork/pack.ts'
+import { selectFrame } from '../src/character/selector.ts'
 
-const poses = ['smile', 'hair', 'thinking', 'working', 'waiting', 'done'] as const
+const poses = [
+  'idle.smile',
+  'idle.hair',
+  'task.thinking',
+  'task.working',
+  'attention.approval',
+  'result.completed',
+] as const
 
 // Measure the source PNG independently of the display coordinates. Ignore faint edge pixels.
 function silhouette(image: PNG, column: number, row: number, standalone: boolean) {
@@ -34,7 +42,7 @@ function silhouette(image: PNG, column: number, row: number, standalone: boolean
 }
 
 for (const name of ['default', 'deepseek-whale']) {
-  const files = ['anime.png', 'anime-poses.png', 'chibi.png', 'chibi-poses.png']
+  const files = ['anime/base.png', 'anime/poses.png', 'chibi/base.png', 'chibi/poses.png']
   const pack = character(
     JSON.parse(await readFile('artwork/' + name + '/character.json', 'utf8')),
     new Map(files.map((file) => [file, file])),
@@ -42,23 +50,23 @@ for (const name of ['default', 'deepseek-whale']) {
   for (const style of ['anime', 'chibi'] as const) {
     test(`${name} ${style} keeps all seven poses aligned and isolated`, async () => {
       const variant = pack.styles.find((v) => v.id === style)!
-      const read = async (suffix: string) =>
-        PNG.sync.read(await readFile(`artwork/${name}/${style}${suffix}.png`))
-      const [idle, sheet] = await Promise.all([read(''), read('-poses')])
+      const read = async (file: string) =>
+        PNG.sync.read(await readFile(`artwork/${name}/${style}/${file}.png`))
+      const [idle, sheet] = await Promise.all([read('base'), read('poses')])
       assert.equal(sheet.width % 3, 0)
       assert.equal(sheet.height % 2, 0)
       const cells = poses.map((_, i) => silhouette(sheet, i % 3, Math.floor(i / 3), false))
-      for (const pose of ['idle', ...poses] as const) {
-        const entry = variant.poses[pose]
+      for (const pose of ['idle.default', ...poses] as const) {
+        const entry = selectFrame(variant, pose)
         const frame = entry.crop!
-        const figure = pose === 'idle' ? silhouette(idle, 0, 0, true) : cells[poses.indexOf(pose)]
-        assert.equal(entry.src, style + (pose === 'idle' ? '.png' : '-poses.png'))
-        assert.equal(entry.mirror, pose === 'working')
+        const figure = pose === 'idle.default' ? silhouette(idle, 0, 0, true) : cells[poses.indexOf(pose)]
+        assert.equal(variant.assets[entry.asset], style + (pose === 'idle.default' ? '/base.png' : '/poses.png'))
+        assert.equal(entry.mirror, pose === 'task.working')
         assert.ok(figure.left >= frame.left && figure.right < frame.left + frame.width, pose)
         assert.ok(Math.abs((figure.top - frame.top) / frame.height - 0.01) < 0.003, pose)
         assert.ok(Math.abs((figure.bottom + 1 - frame.top) / frame.height - 0.99) < 0.003, pose)
         assert.ok(Math.abs(figure.feetX - frame.left - frame.width / 2) < frame.height * 0.01, pose)
-        if (pose === 'idle') continue
+        if (pose === 'idle.default') continue
         for (const other of cells) {
           if (figure === other) continue
           assert.ok(

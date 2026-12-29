@@ -1,12 +1,13 @@
 import { character, type Character } from '../artwork/pack.ts'
+import { restoreCharacter, type SavedCharacter } from '../artwork/legacy.ts'
 
 // The original single-picture set lives at the same key. Convert it in
 // memory and only persist the library when the user applies a change.
 export function localCharacters(entry?: {
-  packs?: Character[]
+  packs?: SavedCharacter[]
   pictures?: Record<string, string>
 }): Character[] {
-  if (Array.isArray(entry?.packs)) return entry.packs
+  if (Array.isArray(entry?.packs)) return entry.packs.map(restoreCharacter)
   if (!entry?.pictures?.idle) return []
   const poses = Object.fromEntries(Object.keys(entry.pictures).map((key) => [key, key]))
   const pack = character(

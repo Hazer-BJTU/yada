@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { advance, idleDelay, idlePoses, nextIdle, poseFor, resting, statusOf } from '../src/activity.ts'
+import { advance, resting, statusOf } from '../src/activity.ts'
+import { idleDelay, idleVariants, nextIdle } from '../src/character/idle.ts'
+import { behaviorFor, displayStatus, portraitStatus } from '../src/character/behavior.ts'
 import type { Activity } from '../src/activity.ts'
 import type { Frame } from '../src/api.ts'
 
@@ -13,20 +15,31 @@ function step(current: Activity, event: string, run?: string, status?: string) {
 }
 
 test('idle rotation can reach both alternatives and never repeats the current pose', () => {
-  for (const pose of idlePoses) {
+  for (const pose of idleVariants) {
     const alternatives = [0, 0.9999].map((x) => nextIdle(pose, () => x))
     assert.deepEqual(
       alternatives,
-      idlePoses.filter((p) => p !== pose),
+      idleVariants.filter((p) => p !== pose),
     )
-    assert.equal(
-      idleDelay(pose, () => 0),
-      pose === 'idle' ? 15000 : 5000,
-    )
-    assert.ok(idleDelay(pose, () => 0.9999) < (pose === 'idle' ? 30000 : 10000))
-    assert.equal(poseFor('idle', pose), pose)
-    assert.equal(poseFor('working', pose), 'working')
+    assert.equal(idleDelay(pose, () => 0), pose === 'default' ? 15000 : 5000)
+    assert.ok(idleDelay(pose, () => 0.9999) < (pose === 'default' ? 30000 : 10000))
+    assert.equal(behaviorFor('idle', pose), 'idle.' + pose)
+    assert.equal(behaviorFor('working', pose), 'task.working')
   }
+})
+
+test('presentation honors requests, buffered cues and previews without changing the activity', () => {
+  assert.equal(displayStatus('working', 'question'), 'question')
+  assert.equal(displayStatus('done', 'tool'), 'waiting')
+  assert.equal(displayStatus('failed'), 'failed')
+  assert.equal(portraitStatus('waiting', 'thought'), 'waiting')
+  assert.equal(portraitStatus('question', 'command'), 'question')
+  assert.equal(portraitStatus('done', 'thought'), 'thinking')
+  assert.equal(portraitStatus('thinking', 'reply'), 'working')
+  assert.equal(portraitStatus('thinking', 'read'), 'working')
+  assert.equal(portraitStatus('idle', 'read', 'done'), 'done')
+  assert.equal(behaviorFor('failed', 'default'), 'result.failed')
+  assert.equal(behaviorFor('cancelled', 'smile'), 'result.cancelled')
 })
 
 test('run updates interrupt idle, ignore stale events and show the actual outcome', () => {
@@ -76,7 +89,7 @@ test('wait for all approvals and questions regardless of their arrival order', (
   }
   state = advance(state, session, approval('B', false))
   assert.equal(statusOf(state), 'question')
-  assert.equal(poseFor(statusOf(state), 'idle'), 'waiting')
+  assert.equal(behaviorFor(statusOf(state), 'default'), 'attention.question')
   state = advance(state, session, { type: 'questions', session, questions: [] })
   assert.equal(statusOf(state), 'working')
   const done = step(state, 'run_finished')

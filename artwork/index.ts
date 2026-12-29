@@ -3,7 +3,9 @@ import { bundled } from './pack'
 import whale from './deepseek-whale/character.json'
 import credits from './deepseek-whale/CREDITS.txt?raw'
 
-const images = import.meta.glob<string>('./deepseek-whale/*.{png,webp}', {
+const images = import.meta.glob<string>('./**/*.{png,webp}', {
+  base: './deepseek-whale',
+  query: '?no-inline',
   eager: true,
   import: 'default',
 })

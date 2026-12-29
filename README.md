@@ -28,7 +28,9 @@ YADA 默认检测 `127.0.0.1:8800`，复用已有 Hub，端口空闲时自动在
 
 ## 角色包
 
-ZIP 包含 [`character.json`](artwork/default/character.json) 和清单引用的图片，整包最大 32 MiB，单张最大 4 MiB、边长不超过 4096 像素。每种画风只需提供 `poses.idle`，例如 `"idle": "idle.png"`。导入相同 `id` 的角色包可更新本机角色。
+ZIP 包含 [`character.json`](artwork/default/character.json) 和清单引用的 PNG 或 WebP。整包最大 32 MiB，单张最大 4 MiB、边长不超过 4096 像素。支持导入 v1 角色包和单张图片。导入相同 `id` 的角色包可更新本机角色。
+
+v2 角色包按画风组织。每种画风的 `assets` 列出相对路径，`frames` 定义独立立绘或图集中的姿态，`bindings` 将行为绑定到姿态。只需绑定 `idle.default` 即可使用。缺少专用姿态时会复用相近姿态或默认站姿。
 
 清单的 `credits` 可填写 `author`、`source`、`license`、`notice` 四个纯文本字段。完整声明可随包放在清单同目录的 `CREDITS.txt`。参见[鲸鱼娘角色包](artwork/deepseek-whale)。
 

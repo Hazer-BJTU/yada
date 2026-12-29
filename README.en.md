@@ -28,7 +28,9 @@ By default, YADA checks `127.0.0.1:8800` and connects to an existing Hub or star
 
 ## Character packs
 
-A ZIP pack contains [`character.json`](artwork/default/character.json) and its images. The limit is 32 MiB per pack and 4 MiB per image, with a maximum side length of 4096 pixels. Each style needs only `poses.idle`, for example `"idle": "idle.png"`. Importing a pack with the same `id` updates its local copy.
+A ZIP pack contains [`character.json`](artwork/default/character.json) and its PNG or WebP images. The limit is 32 MiB per pack and 4 MiB per image, with a maximum side length of 4096 pixels. YADA also imports v1 packs and individual images. Importing a pack with the same `id` updates its local copy.
+
+In a v2 pack, each style lists relative image paths in `assets`, defines poses from individual images or sprite sheets in `frames`, and maps behaviors to poses in `bindings`. Only `idle.default` is required. Missing behaviors fall back to a related pose or the default stance.
 
 The optional `credits` object has four plain-text fields named `author`, `source`, `license` and `notice`. A full statement can accompany the manifest as `CREDITS.txt`. See the [whale character pack](artwork/deepseek-whale).
 

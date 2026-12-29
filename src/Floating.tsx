@@ -13,6 +13,7 @@ import { invoke } from '@tauri-apps/api/core'
 import { availableMonitors, getCurrentWindow } from '@tauri-apps/api/window'
 import { chatLayout, portraitLayout, readPosition, rememberPosition, type Screen } from './windowLayout'
 import { usePortrait } from './portrait'
+import { displayStatus, portraitStatus } from './character/behavior'
 import { ChatAutoHide } from './autoHide'
 import { describe, feed } from './api'
 import { chatSnapshot, handleChat, type ChatSnapshot, type ChatEvent } from './companionChat'
@@ -231,7 +232,7 @@ export function useDesktopAssistant(
     prefs,
     !floating || avoiding || items.some((i) => i.kind === 'tool' && i.child),
   )
-  const status = items.length ? (items[0].kind === 'question' ? 'question' : 'waiting') : phase
+  const status = displayStatus(phase, items[0]?.kind)
   const demo = useBubblePreview(settingsOpen && floating && status === 'idle' && !chat?.run)
   const appearance = demo.prefs ?? prefs
   const line = demo.stage
@@ -239,15 +240,8 @@ export function useDesktopAssistant(
     : items.length && prefs.decisionReminder === 'count'
       ? undefined
       : bubbleLine(status, prefs.bubbleMode, items.length, cue)
-  const pose =
-    demo.stage?.status ??
-    (cue && status !== 'waiting' && status !== 'question'
-      ? cue.kind === 'thought'
-        ? 'thinking'
-        : 'working'
-      : status)
   const { shufflePose, position, systemDark } = usePortrait(
-    pose,
+    portraitStatus(status, cue?.kind, demo.stage?.status),
     chat?.pending ?? 0,
     avoiding,
     prefs,
