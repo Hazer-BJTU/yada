@@ -1,109 +1,46 @@
-# 桌面助手立绘与姿态图
+# 鲸鱼娘立绘
 
-桌宠立绘与姿态图由 ChatGPT 内置图像工具生成。每位角色的 `anime/` 和 `chibi/` 目录分别存放动漫与 Q 版素材。`base.png` 是原始站姿，`poses.png` 包含六种姿态。
+两种画风各有七张独立的透明 WebP。每张图由 ChatGPT 内置图像工具单独改绘，使用透明背景。原设、二次设计、图像参考及许可见[来源与修改记录](deepseek-whale/CREDITS.txt)。
 
-### 立绘与姿态图
+| 画风 | 目录 | 画布 | 上下留白 |
+| --- | --- | --- | --- |
+| 动漫立绘 | [anime](deepseek-whale/anime) | 960 × 1500 | 各约 15 px |
+| Q 版 | [chibi](deepseek-whale/chibi) | 920 × 1250 | 各约 13 px |
 
-| 角色 | 动漫立绘 | Q 版 |
-| --- | --- | --- |
-| 默认形象 · AI 生成 | [站姿](default/anime/base.png) · [六格图](default/anime/poses.png) | [站姿](default/chibi/base.png) · [六格图](default/chibi/poses.png) |
-| [DeepSeek 鲸鱼娘 · 来源与许可](deepseek-whale/CREDITS.txt) | [站姿](deepseek-whale/anime/base.png) · [六格图](deepseek-whale/anime/poses.png) | [站姿](deepseek-whale/chibi/base.png) · [六格图](deepseek-whale/chibi/poses.png) |
+同一画风的图片保持相同尺寸。按可见轮廓等比缩放，脚底中心对准画布中线，清除透明区残留的微弱噪点后以无损 WebP 编码。[角色清单](deepseek-whale/character.json)直接引用整张图。替换同名动作时无需调整裁剪坐标。
 
-每张六格图的上排从左到右为闭眼微笑、整理头发、思考，下排为抱臂观察、等待确认、完成。图中的人物均保持原始宽高比。每个角色的 `character.json` 在 `frames` 中用 `bounds` 按像素记录双脚中点的横坐标、发顶纵坐标和鞋底纵坐标。替换图片后更新坐标，再运行 `npm test` 检查对齐和裁切。
+| 站姿 | 微笑 | 整理头发 | 思考 | 观察 | 询问 | 完成 |
+| --- | --- | --- | --- | --- | --- | --- |
+| ![动漫站姿](deepseek-whale/anime/base.webp) | ![动漫微笑](deepseek-whale/anime/smile.webp) | ![动漫整理头发](deepseek-whale/anime/hair.webp) | ![动漫思考](deepseek-whale/anime/ponder.webp) | ![动漫观察](deepseek-whale/anime/observe.webp) | ![动漫询问](deepseek-whale/anime/wait.webp) | ![动漫完成](deepseek-whale/anime/done.webp) |
+| ![Q 版站姿](deepseek-whale/chibi/base.webp) | ![Q 版微笑](deepseek-whale/chibi/smile.webp) | ![Q 版整理头发](deepseek-whale/chibi/hair.webp) | ![Q 版思考](deepseek-whale/chibi/ponder.webp) | ![Q 版观察](deepseek-whale/chibi/observe.webp) | ![Q 版询问](deepseek-whale/chibi/wait.webp) | ![Q 版完成](deepseek-whale/chibi/done.webp) |
 
-使用下方提示词时，每个角色单独开一段对话。先生成单人动漫立绘，以这张图为唯一参考生成 Q 版。定稿步骤使用同画风的两张附件，链接指向定稿前的六格图和对应站姿。[初版六格图的生成记录](https://github.com/Hazer-BJTU/yada/blob/c7a988d9f7779e0411a358e3596509befacb01cb/artwork/PROMPTS.md)保存在 Git 历史中。
+## 参考图
 
-## 默认形象 · AI 生成
+微笑、整理头发、思考、抱臂观察、询问和完成使用[初版同画风素材](https://github.com/Hazer-BJTU/yada/tree/bfc48dcd2d26e8853f805fc053b7e45c82b97727/artwork/deepseek-whale)中的 `base.png` 作为图一、`poses.png` 作为图二。站姿使用本次生成的同画风 `hair.webp` 对应的原始出图作为图一、初版 `base.png` 作为图二。
 
-### [动漫立绘](default/anime/base.png)
+## 改绘提示词
 
-```text
-一张可直接用于桌面助手的原创日系动漫全身立绘，真正透明背景 PNG。只画一个人。她是一位二十多岁的年轻成年女性，日常穿搭，气质安静亲切。最重要的是漂亮的长发、干净好看的脸和朴素的黑白穿搭。不戴眼镜。
-柔顺的自然黑色长发散披到腰际，两侧的发尾微微向外弯，几缕头发顺着肩膀垂在身前。头发有克制的冷灰高光，发束清晰。轻薄的自然刘海，眉眼清楚，精致温柔的五官，明亮的深棕色眼睛，嘴角微微上扬，脸颊一点淡淡的血色。柔和地看向观者。
-衣服只有黑色和白色。一件干净的纯白色长袖翻领衬衫，小白纽扣，领口自然敞开第一颗扣子，衣摆整齐地收到裙腰里。纯黑色高腰 A 字半身长裙，长度到小腿下方，裙摆自然垂下几道柔和的大褶。脚穿一双简洁的纯黑色平底乐福鞋。无花纹，无饰品。肩膀放松，身体微微侧立，脸朝向观者，双臂自然垂下，双手在身前轻轻交握，重心略偏向一条腿，两脚自然微错开。
-日常系动画角色原画，约 6.5 头身，清爽通透，优美纤细而利落的深色线条，细致的眼睛和发丝，明净的赛璐璐光影，恰到好处的布料褶皱。用明度让黑色长发与黑裙边缘分明，小尺寸下也能看清表情。保留自然的肤色和眼睛颜色。竖构图 2:3，人物居中，完整地从发顶画到两只鞋底，顶部和底部都留少量透明边距。背景完全透明，人物内部实色。
-不要眼镜、动物特征、发饰、耳饰、项链、领带、领结、腰带、徽章、外套或任何多余配件。双手空空，不要书、包、道具、场景、地面、投影、贴纸描白边、发光特效、背景色块、白底、透明棋盘格、文字、标志、签名、水印、对照图或多视角。
-```
-
-### [Q 版](default/chibi/base.png)
+每次将下方对应的画风和动作分别填入 `{style}`、`{pose}`。
 
 ```text
-请把附图中的同一位成年女性画成一张精美、清爽的 Q 版桌面助手全身立绘。唯一参考是附图。保留人物的长发、衣着、姿态和表情，只改变头身比例和相应的线条细节。重新画成约 2.5 头身，圆润大头，小巧身体，大而清澈的深棕色眼睛，淡淡的红晕，轻松温柔的微笑，看向观者。柔顺的黑色长直发一定要长，散落到腰以下，轻薄的自然刘海，肩前的发束和两侧发梢的微弯与附图一致。头发有细腻的冷灰色高光。绝对不要眼镜。
-衣服保持简洁的黑白配色，纯白长袖翻领衬衫配小白扣，领口自然，衣摆收入黑色高腰 A 字长裙，黑色平底便鞋。双手仍在身前轻轻交握，双脚自然微错开。线条干净，清透的日系赛璐璐光影，略微简化衣物褶皱，轮廓清晰，缩小到 144 像素也能看清表情。
-只画一个全身人物，正方形构图，居中，发顶和两只鞋完整，顶部底部各留约 5% 的透明边距。导出真正透明背景的 PNG，人物内部实色。没有任何配饰、眼镜、发夹、动物元素、领带或蝴蝶结，不拿道具，不加场景、地面、阴影投影、光晕、描白边、色块、背景、棋盘格、文字、标志、水印或原图对照。
+Use case: identity-preserve. Redraw one high-resolution standalone full-body transparent 2D character sprite for a desktop assistant.
+Image 1 is the exact edit target and identity master. Match its illustration style, face, proportions, palette, camera, lighting, skirt shape, legs, feet, hair volume, accessories, tail position, and framing as closely as possible. Image 2 is a gesture reference only. Take just the requested gesture. Do NOT draw a character sheet. Re-illustrate details cleanly at full resolution using the quality of Image 1.
+Edit only the facial expression, arm and hand pose as follows: {pose}
+Keep a single centered front-facing blue-haired whale maid with long flowing dark navy hair sweeping to viewer LEFT in ocean-blue curls, a single curled ahoge, two dark whale fin ears with white undersides, white ruffled maid headband, small bright blue bow tied above the fin at viewer RIGHT. A single dark blue whale tail curves up behind her at viewer RIGHT with two white-edged flukes. Identical high neck navy long-sleeved maid dress, ruffled cream-white pleated bib and apron edged with a narrow undulating cyan line, blue ribbon and circular gold brooch, four gold waist buttons, white stockings, dark navy Mary Jane shoes, ankles gently crossed as in the reference. {style}
+One intact full figure only, from tip of hair to soles, centered feet, fills 94–97% of the frame height, generous side clearance, no cut-off hair, fins, tail or shoes. True transparent RGBA alpha background, all space around and between shapes fully transparent. Clean antialiased silhouette, opaque whites, no glow, no haze, no backdrop, no drop shadow, no ground, no sticker outline, no props, no lettering, no logos, no UI.
 ```
 
-<details>
-<summary>动漫立绘六格定稿提示词</summary>
+### 画风
 
-附件 1 为[原六格图](https://github.com/Hazer-BJTU/yada/blob/d9fc9cbdbc3ca96899827312607f415aac18d92f/artwork/default/anime-poses.png)，附件 2 为[单人站姿](default/anime/base.png)。[查看正式姿态图](default/anime/poses.png)。
+- `anime` — Tall elegant adult anime proportions, about 6.5 heads tall as pictured, delicate intricate linework, soft dimensional cool cel shading, gently glossy hair with fine strands, delicate detailed expressive face. Vertical portrait composition, 1024 × 1536. Keep the whole silhouette narrow, no wider than 56% of her height.
+- `chibi` — Q-version chibi illustration of the same adult character, exactly the large round head and miniature proportions of Image 1, roughly 2.5 heads tall, very large sparkling blue anime eyes when open, clean bold dark contours with crisp cel-shaded highlights, neat miniature white frills. Portrait composition, 1024 × 1536. Keep the whole silhouette compact and no wider than 65% of her height.
 
-```text
-请对附件 1 做精确局部修改，只改左下角这一位的手臂和视线。返回完整的附件 1 六格透明 PNG，保留它原有的宽高比、三列两行的布局、间距与画风。附件 2 是同一个角色的单人站姿原图，仅用作核对头身比例、五官和服装。附件 2 不出现在输出里。
-这次目的是让六个人物同样大小，姿态之间可以直接切换。以附件 1 的其余五格为比例标尺，左下人物和上方人物沿同一条中线站立，与下排另外两人保持头顶、双眼、下巴、肩、腰线、裙摆和鞋底高度一致。严格保持原来的头部宽度、头身比、腰身、肩宽、腿长和鞋子位置。不要放大局部或缩小角色。全图保持附件 1 的正常成年人动漫立绘比例，不要画成 Q 版，禁止增大头部。
-左下角只做以下修改：将原本在身前悬空的双手改成放松地抱臂观察。上臂自然下垂，两条前臂横向交叠在胸口下方，一只手轻搭在另一侧上臂外面，另一只手收在对侧手肘下，姿态自然舒展。保留头和身体的大小，身体极轻微前倾，脸稍偏向画面左侧，眼睛睁开，视线温柔专注地略朝画面左下方，嘴角平静。不能继续悬空打字，不托腮。不要添加任何道具。保持自然黑色长发、白色长袖衬衫、纯黑色长裙和黑色便鞋，无眼镜或饰品。
-其它五格按附件 1 原样保留，不要修改：左上闭眼微笑，正上整理头发，右上托腮思考，正下伸出掌心询问，右下竖拇指。六幅立绘必须头顶和脚底完整且留少许透明边距，人物之间有贯通的透明间隔，绝不重叠。人物外全部是真正透明的 alpha，人物内部保持实色。不要画分隔线、文字、标点、道具、键盘、桌子、底座、阴影、光圈、水印、棋盘格、场景或背景。
-```
+### 动作
 
-</details>
-
-<details>
-<summary>Q 版六格定稿提示词</summary>
-
-附件 1 为[原六格图](https://github.com/Hazer-BJTU/yada/blob/d9fc9cbdbc3ca96899827312607f415aac18d92f/artwork/default/chibi-poses.png)，附件 2 为[单人站姿](default/chibi/base.png)。[查看正式姿态图](default/chibi/poses.png)。
-
-```text
-请对附件 1 做精确局部修改，只改左下角这一位的手臂和视线。返回完整的附件 1 六格透明 PNG，保留它原有的宽高比、三列两行的布局、间距与画风。附件 2 是同一个角色的单人站姿原图，仅用作核对头身比例、五官和服装。附件 2 不出现在输出里。
-这次目的是让六个人物同样大小，姿态之间可以直接切换。以附件 1 的其余五格为比例标尺，左下人物和上方人物沿同一条中线站立，与下排另外两人保持头顶、双眼、下巴、肩、腰线、裙摆和鞋底高度一致。严格保持原来的头部宽度、头身比、腰身、肩宽、腿长和鞋子位置。不要放大局部或缩小角色。全图保持附件 1 的圆脸大眼 Q 版比例，禁止额外放大头部。
-左下角只做以下修改：将原本在身前悬空的双手改成放松地抱臂观察。上臂自然下垂，两条前臂横向交叠在胸口下方，一只手轻搭在另一侧上臂外面，另一只手收在对侧手肘下，姿态自然舒展。保留头和身体的大小，身体极轻微前倾，脸稍偏向画面左侧，眼睛睁开，视线温柔专注地略朝画面左下方，嘴角平静。不能继续悬空打字，不托腮。不要添加任何道具。保持自然黑色长发、白色长袖衬衫、纯黑色长裙和黑色便鞋，无眼镜或饰品。
-其它五格按附件 1 原样保留，不要修改：左上闭眼微笑，正上整理头发，右上托腮思考，正下伸出掌心询问，右下竖拇指。六幅立绘必须头顶和脚底完整且留少许透明边距，人物之间有贯通的透明间隔，绝不重叠。人物外全部是真正透明的 alpha，人物内部保持实色。不要画分隔线、文字、标点、道具、键盘、桌子、底座、阴影、光圈、水印、棋盘格、场景或背景。
-```
-
-</details>
-
-## DeepSeek 鲸鱼娘
-
-[原设、二次设计、参考图与改动记录](deepseek-whale/CREDITS.txt) · [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/deed.zh-hans)
-
-### [动漫立绘](deepseek-whale/anime/base.png)
-
-```text
-用途：Windows 透明悬浮助手的静态全身人物立绘。请直接绘制单个角色。竖幅 2:3，背景必须真正透明（PNG alpha，人物外所有像素透明）。清晰干净的整身剪影，画面中央站立，脸看向观者，头顶发丝和两只鞋完整，四周留 5–8% 透明安全边距，脚底基线在画幅约 94% 高处。全身高度约 6 至 6.5 个头的自然日系动漫成年女性比例，表情亲切、聪慧、略带微笑，眼睛有层次感，鼻嘴线细致。高完成度清爽日式动画立绘，干净深色彩线，优雅而适度的发丝分组，通透赛璐璐明暗与柔和反光，布料有明确体积，细节集中在头部和领口，缩到 144 像素仍能认出轮廓。日常、端庄、完整着装。
-角色：DeepSeek 拟人鲸鱼娘的独立同人新绘（原角色上善无形，鲸鱼娘女仆二次设计参考 ZipZipPipe）。配色深海蓝、靛青与贝壳白。饱和墨蓝色长发，发梢向浅湖蓝渐变，下半部头发组成向画面左侧飘扬的大波浪。单根弯成水滴弧形的翘发，头上窄窄的白色荷叶边发箍。头发两侧各伸一只圆润的深蓝鲸鱼胸鳍，下面有白边，右侧鳍根系一只小水蓝蝴蝶结。两眼蓝色，双颊微红。背后有一条深蓝色鲸尾，从画面右侧裙摆后向上弯到腰间，末端明显是两瓣横向的鲸尾鳍，轮廓不与手臂和长发混淆。穿有白色立领和白色胸襟的长袖藏蓝侍者长裙，搭配小巧的海蓝丝带和金色圆形领扣，收腰，两排黄铜小扣，裙子到小腿，白色围裙圆弧边缘绣一条极简浅蓝波浪线，靛蓝百褶裙摆下露一层白色花边。白袜与深蓝圆头玛丽珍鞋。双手在腰前轻轻一手搭另一手，像在安静等候交代，身体微微侧立，肩膀放松，双脚微错开。
-严格限制：仅一人，一张全身立绘。不要画场景、地面、阴影投影、背光光圈、漂浮装饰、底座、背景图案、任何文字、字母、品牌标志、软件界面、签名、水印或白色贴纸边。不要拼贴，不要多视图，不要示意透明的棋盘格。
-```
-
-### [Q 版](deepseek-whale/chibi/base.png)
-
-```text
-将附图中的同一位角色重新绘制为一张独立的 Q 版透明桌面立绘。附图是身份、服装、配色和左右方位的唯一参考。重画为 2.4 至 2.6 头身的精美日式 chibi 大头小身比例，大眼睛，柔软脸颊，认真的小微笑，明亮干净的赛璐璐光影，深色细外轮廓，内部分组简练，缩小到 144 px 依然清楚。保持同一个角色的职业与气质、完全相同的直立姿势、手的位置和视线方向。简化蕾丝和小饰品但保留关键特征，服装仍完整端庄。整个人在画面横向居中，头顶与鞋底完整、各留 6% 通明边距，双脚都能看清。用接近正方形的竖画幅，确保道具、发丝、尾巴都在框内。只绘制一位角色。透明背景 PNG，角色外是真实 alpha=0，角色本身不透明，不要底座、阴影、背景光晕、描白贴纸边、漂浮装饰、格子、标注、文字、徽标、水印或原图对照。
-务必保留海军蓝到湖蓝渐变的波浪长发、弯钩呆毛、奶白荷叶发箍、两侧下垂的蓝白鲸鳍和画面右侧发鳍根部的蓝蝴蝶结。明亮蓝眼，胸口的金色圆领扣与小蓝领结，藏蓝长袖女仆长裙、白围裙浅蓝波浪线、白袜蓝色玛丽珍鞋。双手交叠于腰前，观者右边仍清晰可见向上弯的蓝色双叶鲸鱼尾鳍。
-```
-
-<details>
-<summary>动漫立绘六格定稿提示词</summary>
-
-附件 1 为[原六格图](https://github.com/Hazer-BJTU/yada/blob/d9fc9cbdbc3ca96899827312607f415aac18d92f/artwork/deepseek-whale/anime-poses.png)，附件 2 为[单人站姿](deepseek-whale/anime/base.png)。[查看正式姿态图](deepseek-whale/anime/poses.png)。
-
-```text
-请对附件 1 做精确局部修改，只改左下角这一位的手臂和视线。返回完整的附件 1 六格透明 PNG，保留它原有的宽高比、三列两行的布局、间距与画风。附件 2 是同一个角色的单人站姿原图，仅用作核对头身比例、五官和服装。附件 2 不出现在输出里。
-这次目的是让六个人物同样大小，姿态之间可以直接切换。以附件 1 的其余五格为比例标尺，左下人物和上方人物沿同一条中线站立，与下排另外两人保持头顶、双眼、下巴、肩、腰线、裙摆和鞋底高度一致。严格保持原来的头部宽度、头身比、腰身、肩宽、腿长和鞋子位置。不要放大局部或缩小角色。全图保持附件 1 的正常成年人动漫立绘比例，不要画成 Q 版，禁止增大头部。
-左下角只做以下修改：将原本在身前悬空的双手改成放松地抱臂观察。上臂自然下垂，两条前臂横向交叠在胸口下方，一只手轻搭在另一侧上臂外面，另一只手收在对侧手肘下，姿态自然舒展。保留头和身体的大小，身体极轻微前倾，脸稍偏向画面左侧，眼睛睁开，视线温柔专注地略朝画面左下方，嘴角平静。不能继续悬空打字，不托腮。不要添加任何道具。保持蓝色长发、呆毛、鲸鳍、白色荷叶发箍、蓝蝴蝶结、深蓝女仆裙、白围裙及画面右侧蓝色两瓣鲸尾的轮廓和大小。
-其它五格按附件 1 原样保留，不要修改：左上闭眼微笑，正上整理头发，右上托腮思考，正下伸出掌心询问，右下竖拇指。六幅立绘必须头顶和脚底完整且留少许透明边距，人物之间有贯通的透明间隔，绝不重叠。人物外全部是真正透明的 alpha，人物内部保持实色。不要画分隔线、文字、标点、道具、键盘、桌子、底座、阴影、光圈、水印、棋盘格、场景或背景。保持附件 1 的正方形画幅，注意不要切掉任何人的呆毛或鞋跟。
-```
-
-</details>
-
-<details>
-<summary>Q 版六格定稿提示词</summary>
-
-附件 1 为[原六格图](https://github.com/Hazer-BJTU/yada/blob/d9fc9cbdbc3ca96899827312607f415aac18d92f/artwork/deepseek-whale/chibi-poses.png)，附件 2 为[单人站姿](deepseek-whale/chibi/base.png)。[查看正式姿态图](deepseek-whale/chibi/poses.png)。
-
-```text
-请对附件 1 做精确局部修改，只改左下角这一位的手臂和视线。返回完整的附件 1 六格透明 PNG，保留它原有的宽高比、三列两行的布局、间距与画风。附件 2 是同一个角色的单人站姿原图，仅用作核对头身比例、五官和服装。附件 2 不出现在输出里。
-这次目的是让六个人物同样大小，姿态之间可以直接切换。以附件 1 的其余五格为比例标尺，左下人物和上方人物沿同一条中线站立，与下排另外两人保持头顶、双眼、下巴、肩、腰线、裙摆和鞋底高度一致。严格保持原来的头部宽度、头身比、腰身、肩宽、腿长和鞋子位置。不要放大局部或缩小角色。全图保持附件 1 的圆脸大眼 Q 版比例，禁止额外放大头部。
-左下角只做以下修改：将原本在身前悬空的双手改成放松地抱臂观察。上臂自然下垂，两条前臂横向交叠在胸口下方，一只手轻搭在另一侧上臂外面，另一只手收在对侧手肘下，姿态自然舒展。保留头和身体的大小，身体极轻微前倾，脸稍偏向画面左侧，眼睛睁开，视线温柔专注地略朝画面左下方，嘴角平静。不能继续悬空打字，不托腮。不要添加任何道具。保持蓝色长发、呆毛、鲸鳍、白色荷叶发箍、蓝蝴蝶结、深蓝女仆裙、白围裙及画面右侧蓝色两瓣鲸尾的轮廓和大小。
-其它五格按附件 1 原样保留，不要修改：左上闭眼微笑，正上整理头发，右上托腮思考，正下伸出掌心询问，右下竖拇指。六幅立绘必须头顶和脚底完整且留少许透明边距，人物之间有贯通的透明间隔，绝不重叠。人物外全部是真正透明的 alpha，人物内部保持实色。不要画分隔线、文字、标点、道具、键盘、桌子、底座、阴影、光圈、水印、棋盘格、场景或背景。维持附件 1 的 3:2 横幅画布，每行依旧正好三个人。
-```
-
-</details>
+- `smile.webp` — S M I L E. A quiet, contented closed-mouth smile, BOTH eyes gently CLOSED in upward arcs, brows relaxed, subtle warm blush. Both arms go behind her back, both hands completely hidden behind the waist. Keep her shoulders relaxed. Match the gesture of the top LEFT small pose.
+- `hair.webp` — HAIR ADJUSTMENT. Open blue eyes and a small smile, head tilts slightly toward viewer left. Her hand on viewer RIGHT lifts to touch a strand of hair immediately below her blue hair ribbon with delicate curved fingertips. Other arm hangs loosely beside her skirt with open relaxed hand. Match the gesture of the top CENTER small pose.
+- `ponder.webp` — THINKING. Open blue eyes look slightly up to viewer RIGHT in thought. Lips gently pursed. One index finger from viewer LEFT touches just below her lower lip at the chin. Other forearm is horizontal across the waist with its hand supporting that elbow. Match the gesture of the top RIGHT small pose.
+- `observe.webp` — OBSERVING. Both arms confidently FOLDED ACROSS THE CHEST, hands resting on opposite upper sleeves, natural visible fingers. Calm, focused small smile, both blue eyes looking slightly DOWN toward viewer LEFT, chin slightly down. Match the gesture of the bottom LEFT small pose.
+- `wait.webp` — ASKING. Open blue eyes looking directly at the viewer with a gently inquisitive expression and a small round open mouth. One hand at her upper chest near the gold clasp, the other hand extended slightly forward at viewer LEFT with its palm turned UP as if politely asking. Match the gesture of the bottom CENTER small pose.
+- `done.webp` — DONE. Her hand at viewer LEFT gives an unambiguous thumbs up beside her shoulder with four curled fingers. The other arm reaches slightly out and down next to her skirt, relaxed open hand. Broad joyful smile with mouth open, both eyes squeezed closed in happy arcs. Match the gesture of the bottom RIGHT small pose.
+- `base.webp` — DEFAULT STANDING POSE. Match the calm pose in Image 2. Both hands are now lowered and clasped gently together over the white apron at the front of her skirt below the waist. One hand rests naturally on top of the other, neatly aligned fingers with a slight overlap. Relaxed elbows. Neither hand is raised near her face. She is looking softly at the viewer with bright open blue eyes, a warm closed-mouth smile, and the same slight head tilt as in Image 1. Preserve the height of the skirt hem and the proportions of the legs from Image 1.

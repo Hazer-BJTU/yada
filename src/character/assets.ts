@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo } from 'react'
+import { useMemo } from 'react'
 import type { Source, Style } from './types.ts'
 
 async function decode(src: Source) {
@@ -12,23 +12,17 @@ async function decode(src: Source) {
   }
 }
 
-// Scope the cache to the visible style. A late failure must only evict
-// the failed decode, even if the user has already changed character.
+// Keep the three most recent poses (the full idle rotation). The native
+// window keeps showing its previous frame until the next one has decoded.
 export function usePortraitAssets(style: Style, visible: boolean) {
-  const cache = useMemo(() => new Map<Source, Promise<HTMLImageElement>>(), [style, visible])
-  const load = useCallback(
-    (src: Source) => {
-      const current = cache.get(src)
-      if (current) return current
-      const image = decode(src)
+  return useMemo(() => {
+    const cache = new Map<Source, HTMLImageElement>()
+    return async (src: Source) => {
+      const image = cache.get(src) ?? (await decode(src))
+      cache.delete(src)
       cache.set(src, image)
-      void image.catch(() => cache.delete(src))
+      if (cache.size > 3) cache.delete(cache.keys().next().value!)
       return image
-    },
-    [cache],
-  )
-  useEffect(() => {
-    if (visible) for (const src of Object.values(style.assets)) void load(src)
-  }, [load, style, visible])
-  return load
+    }
+  }, [style, visible])
 }

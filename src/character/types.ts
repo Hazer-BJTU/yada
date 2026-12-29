@@ -10,6 +10,7 @@ export type Frame = {
 export type Style = {
   id: string
   name: string
+  bodyHeight?: number
   assets: Record<string, Source>
   frames: Record<string, Frame>
   bindings: Record<string, string>

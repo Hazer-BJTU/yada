@@ -2,35 +2,50 @@ import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import { test } from 'node:test'
 import { build } from 'vite'
+import { portraits } from '../artwork/standard.ts'
+import { selectFrame } from '../src/character/selector.ts'
+
+test('the default selection is a generated text placeholder in every state', () => {
+  assert.equal(portraits.length, 1)
+  const [pack] = portraits
+  assert.equal(pack.id, 'default')
+  assert.equal(pack.styles.length, 1)
+  const [style] = pack.styles
+  assert.equal(Object.keys(style.bindings).length, 10)
+  for (const key of Object.keys(style.bindings)) {
+    const url = style.assets[selectFrame(style, key).asset]
+    assert.ok(typeof url === 'string' && url.startsWith('data:image/svg+xml,'))
+    const svg = decodeURIComponent(url.split(',')[1])
+    assert.match(svg, /<text /)
+    assert.doesNotMatch(svg, /<image|<script|href=/)
+  }
+})
 
 for (const mode of ['production', 'no-whale']) {
   test(`bundles the correct portraits and credits in ${mode} mode`, async () => {
     const result = await build({ mode, logLevel: 'silent', build: { write: false } })
     const outputs = (Array.isArray(result) ? result : [result]).flatMap((bundle) => bundle.output)
     const images = outputs
-      .filter((item) => item.type === 'asset' && item.fileName.endsWith('.png'))
+      .filter((item) => item.type === 'asset' && /\.(png|webp)$/i.test(item.fileName))
       .map((item) => Buffer.from(item.source))
     const scripts = outputs
       .filter((item) => item.type === 'chunk')
       .map((item) => item.code)
       .join('\n')
 
-    const roles = mode === 'production' ? ['default', 'deepseek-whale'] : ['default']
-    const files = ['anime/base', 'chibi/base', 'anime/poses', 'chibi/poses']
-    assert.equal(images.length, roles.length * files.length)
-    for (const role of roles) {
-      for (const style of files) {
-        const path = `artwork/${role}/${style}.png`
-        const source = await readFile(path)
-        assert.ok(
-          images.some((img) => img.equals(source)),
-          `Missing ${path}`,
-        )
+    assert.equal(images.length, mode === 'production' ? 14 : 0)
+    if (mode === 'production') {
+      for (const style of ['chibi', 'anime']) {
+        for (const pose of ['base', 'smile', 'hair', 'ponder', 'observe', 'wait', 'done']) {
+          const path = `artwork/deepseek-whale/${style}/${pose}.webp`
+          const source = await readFile(path)
+          assert.ok(images.some((img) => img.equals(source)), `Missing ${path}`)
+        }
       }
     }
 
-    assert.match(scripts, /默认形象/)
-    assert.match(scripts, /AI 生成/)
+    assert.match(scripts, /文字占位/)
+    assert.doesNotMatch(scripts, /默认形象/)
     for (const marker of [
       'deepseek-whale',
       '鲸鱼娘',

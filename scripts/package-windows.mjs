@@ -52,11 +52,11 @@ run(process.execPath, [
 const exe = join(dist, bin + '.exe')
 const web = join(root, whale ? 'dist' : 'dist-no-whale', 'assets')
 const assets = readdirSync(web)
-// Vite can deduplicate identical files and rename same-named images from
-// different styles. Verify the actual content selected by these manifests.
+// Compare content since Vite can rename or deduplicate images across styles.
+// The generated text placeholder adds no files to either build.
 const expectedImages = new Set()
-for (const role of whale ? ['default', 'deepseek-whale'] : ['default']) {
-  const dir = join(root, 'artwork', role)
+if (whale) {
+  const dir = join(root, 'artwork', 'deepseek-whale')
   const pack = JSON.parse(readFileSync(join(dir, 'character.json'), 'utf8'))
   for (const style of Object.values(pack.styles)) {
     for (const file of Object.values(style.assets)) expectedImages.add(sha(join(dir, file)))

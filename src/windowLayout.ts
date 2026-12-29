@@ -56,17 +56,17 @@ function fit(r: Rect, work: Rect) {
 
 // All saved coordinates use physical pixels, including negative monitor origins.
 // Rescaling the portrait preserves its feet. A conversation keeps its own top left.
-export function portraitLayout(screens: Screen[], old: Rect | undefined, percent: number) {
+export function portraitLayout(screens: Screen[], old: Rect | undefined, percent: number, bodyHeight = 200) {
   const screen = display(screens, old)
   const work = area(screen),
     dpi = screen.scaleFactor
   const scale = Math.min(
     Math.max(0.5, Math.min(percent / 100, 3)),
     work.width / dpi / 156,
-    Math.max(0, (work.height / dpi - 42) / 200),
+    Math.max(0, (work.height / dpi - 42) / bodyHeight),
   )
   const width = Math.round(Math.max(120, 156 * scale) * dpi)
-  const height = Math.round((42 + 200 * scale) * dpi)
+  const height = Math.round((42 + bodyHeight * scale) * dpi)
   const margin = Math.round(24 * dpi)
   const x = old
     ? old.x + Math.floor(old.width / 2) - Math.floor(width / 2)

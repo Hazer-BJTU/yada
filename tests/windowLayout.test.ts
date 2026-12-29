@@ -136,6 +136,17 @@ test('saved conversation remains on its own display at its own DPI across toggle
   }
 })
 
+test('switching to the compact text placeholder keeps the toolbar close and the foot anchor fixed', () => {
+  for (const scale of [50, 100, 300]) {
+    const { bounds } = portraitLayout(screens, undefined, scale)
+    const text = portraitLayout(screens, bounds, scale, 86).bounds
+    assert.equal(text.height, Math.round((42 + 86 * scale / 100) * 1.5))
+    assert.equal(text.x, bounds.x)
+    assert.equal(text.y + text.height, bounds.y + bounds.height)
+    assert.deepEqual(portraitLayout(screens, text, scale).bounds, bounds)
+  }
+})
+
 test('repeated odd and even widths retain a fixed foot anchor', () => {
   const original = { x: -1550, y: -124, width: 195, height: 303 }
   let pet = original

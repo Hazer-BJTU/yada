@@ -14,6 +14,7 @@ import {
 } from './windowLayout'
 import type { DecisionSize, DecisionView, PopupView } from './decisions'
 import { usePanelVisibility } from './panelAppearance'
+import { useAppearance } from './Companion'
 import type { Preferences } from './settings'
 
 const win = getCurrentWindow()
@@ -30,6 +31,7 @@ export function useDecisions(
   fail: (text: string) => void,
 ) {
   const { resetPositions: reset, decisionReminder: reminder } = prefs
+  const { style } = useAppearance()
   const [override, setOverride] = useState<{ owner: string; show: boolean; keys: string[] }>()
   const [screens, setScreens] = useState<Screen[]>([])
   const [anchor, setAnchor] = useState<Rect>()
@@ -65,7 +67,7 @@ export function useDecisions(
   }, [reset, opened, prefs.chatWidth, prefs.chatHeight])
   const portrait =
     pet && screens.length
-      ? portraitLayout(screens, readPosition('portrait', reset), prefs.scale).bounds
+      ? portraitLayout(screens, readPosition('portrait', reset), prefs.scale, style.bodyHeight).bounds
       : undefined
   const chat =
     opened && screens.length

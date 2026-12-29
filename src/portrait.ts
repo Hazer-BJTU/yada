@@ -151,7 +151,7 @@ export function usePortrait(
       ])
       if (stale) return
       const old = readPosition('portrait', resetPositions)
-      const layout = portraitLayout(!old && monitor ? [monitor] : screens, old, scale)
+      const layout = portraitLayout(!old && monitor ? [monitor] : screens, old, scale, style.bodyHeight)
       const label =
         prefs.bubbleMode !== 'off' && !(attention && prefs.decisionReminder === 'count')
           ? ''
@@ -189,6 +189,7 @@ export function usePortrait(
     move,
     resetPositions,
     scale,
+    style.bodyHeight,
     dark,
     status,
     pending,

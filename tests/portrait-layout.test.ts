@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import { test } from 'node:test'
-import { PNG } from 'pngjs'
+import { decode } from '@cwasm/webp'
 import { character } from '../artwork/pack.ts'
 import { selectFrame } from '../src/character/selector.ts'
 
 const poses = [
+  'idle.default',
   'idle.smile',
   'idle.hair',
   'task.thinking',
@@ -14,18 +15,17 @@ const poses = [
   'result.completed',
 ] as const
 
-// Measure the source PNG independently of the display coordinates. Ignore faint edge pixels.
-function silhouette(image: PNG, column: number, row: number, standalone: boolean) {
-  const width = image.width / (standalone ? 1 : 3)
-  const height = image.height / (standalone ? 1 : 2)
-  let top = image.height,
+// Measure the decoded alpha independently of the manifest or the renderer.
+function silhouette(image: ReturnType<typeof decode>) {
+  const { width, height } = image
+  let top = height,
     bottom = -1,
     left = image.width,
     right = -1
   let footLeft = image.width,
     footRight = -1
-  for (let y = (row + 1) * height - 1; y >= row * height; y--) {
-    for (let x = column * width; x < (column + 1) * width; x++) {
+  for (let y = height - 1; y >= 0; y--) {
+    for (let x = 0; x < width; x++) {
       if (image.data[(y * image.width + x) * 4 + 3] <= 60) continue
       if (bottom < 0) bottom = y
       top = y
@@ -41,43 +41,36 @@ function silhouette(image: PNG, column: number, row: number, standalone: boolean
   return { left, right, top, bottom, feetX: (footLeft + footRight) / 2 }
 }
 
-for (const name of ['default', 'deepseek-whale']) {
-  const files = ['anime/base.png', 'anime/poses.png', 'chibi/base.png', 'chibi/poses.png']
-  const pack = character(
-    JSON.parse(await readFile('artwork/' + name + '/character.json', 'utf8')),
-    new Map(files.map((file) => [file, file])),
-  )
-  for (const style of ['anime', 'chibi'] as const) {
-    test(`${name} ${style} keeps all seven poses aligned and isolated`, async () => {
-      const variant = pack.styles.find((v) => v.id === style)!
-      const read = async (file: string) =>
-        PNG.sync.read(await readFile(`artwork/${name}/${style}/${file}.png`))
-      const [idle, sheet] = await Promise.all([read('base'), read('poses')])
-      assert.equal(sheet.width % 3, 0)
-      assert.equal(sheet.height % 2, 0)
-      const cells = poses.map((_, i) => silhouette(sheet, i % 3, Math.floor(i / 3), false))
-      for (const pose of ['idle.default', ...poses] as const) {
-        const entry = selectFrame(variant, pose)
-        const frame = entry.crop!
-        const figure = pose === 'idle.default' ? silhouette(idle, 0, 0, true) : cells[poses.indexOf(pose)]
-        assert.equal(variant.assets[entry.asset], style + (pose === 'idle.default' ? '/base.png' : '/poses.png'))
-        assert.equal(entry.mirror, pose === 'task.working')
-        assert.ok(figure.left >= frame.left && figure.right < frame.left + frame.width, pose)
-        assert.ok(Math.abs((figure.top - frame.top) / frame.height - 0.01) < 0.003, pose)
-        assert.ok(Math.abs((figure.bottom + 1 - frame.top) / frame.height - 0.99) < 0.003, pose)
-        assert.ok(Math.abs(figure.feetX - frame.left - frame.width / 2) < frame.height * 0.01, pose)
-        if (pose === 'idle.default') continue
-        for (const other of cells) {
-          if (figure === other) continue
-          assert.ok(
-            other.right < frame.left ||
-              other.left >= frame.left + frame.width ||
-              other.bottom < frame.top ||
-              other.top >= frame.top + frame.height,
-            `Adjacent portrait visible in ${pose}`,
-          )
-        }
-      }
-    })
-  }
+const dir = 'artwork/deepseek-whale'
+const manifest = JSON.parse(await readFile(dir + '/character.json', 'utf8'))
+const files = Object.values<{ assets: Record<string, string> }>(manifest.styles)
+  .flatMap((style) => Object.values(style.assets))
+const pack = character(manifest, new Map(files.map((file) => [file, file])))
+
+for (const style of pack.styles) {
+  test(`${style.id} has seven full, aligned, independent lossless WebP portraits`, async () => {
+    const paths = new Set<string>()
+    let size: [number, number] | undefined
+    for (const pose of poses) {
+      const frame = selectFrame(style, pose)
+      const path = style.assets[frame.asset]
+      assert.ok(typeof path === 'string' && path.startsWith(style.id + '/') && path.endsWith('.webp'))
+      assert.equal(frame.crop, undefined)
+      assert.equal(frame.mirror, pose === 'task.working')
+      paths.add(path)
+      const file = await readFile(dir + '/' + path)
+      assert.equal(file.toString('ascii', 12, 16), 'VP8L', path)
+      const image = decode(file)
+      const { width, height } = image
+      size ??= [width, height]
+      assert.deepEqual([width, height], size, path)
+      assert.ok(height >= 1200 && width / height <= 156 / 200, path)
+      const figure = silhouette(image)
+      assert.ok(figure.left > 0 && figure.right < width - 1, path)
+      assert.ok(Math.abs(figure.top / height - 0.01) < 0.003, path)
+      assert.ok(Math.abs((figure.bottom + 1) / height - 0.99) < 0.003, path)
+      assert.ok(Math.abs(figure.feetX - width / 2) <= 2, path)
+    }
+    assert.equal(paths.size, poses.length)
+  })
 }

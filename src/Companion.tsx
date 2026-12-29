@@ -16,7 +16,12 @@ import { library } from './personal'
 
 type Selection = { id: string; style: string; floating: boolean; shuffle: boolean }
 const key = 'companion.appearance.v1'
-const initial: Selection = { id: portraits[0].id, style: 'chibi', floating: true, shuffle: true }
+const initial: Selection = {
+  id: portraits[0].id,
+  style: portraits[0].styles[0].id,
+  floating: true,
+  shuffle: true,
+}
 
 function readPreference(): Selection {
   try {
@@ -79,7 +84,15 @@ export function Companion() {
       </svg>
     )
   }
-  return <img src={url || undefined} className="portrait" alt={portrait.name} draggable={false} />
+  return (
+    <img
+      src={url || undefined}
+      className="portrait"
+      style={{ maxHeight: style.bodyHeight }}
+      alt={portrait.name}
+      draggable={false}
+    />
+  )
 }
 
 export function AppearanceButton({ label = false }: { label?: boolean }) {
@@ -261,7 +274,7 @@ function Picker({
           />
         </label>
       </div>
-      <Credits key={portrait.id} pack={portrait} />
+      {portrait.id !== 'default' && <Credits key={portrait.id} pack={portrait} />}
       {notice && <small role="status">{notice}</small>}
       {(issue || error) && (
         <small className="error" role="alert">

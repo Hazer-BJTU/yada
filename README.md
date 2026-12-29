@@ -19,7 +19,7 @@ YADA 是连接本机 [Simplex](https://github.com/Hazer-BJTU/simplex-cpp) 的 Wi
 
 从 [GitHub Releases](https://github.com/Hazer-BJTU/yada/releases) 下载 Windows x64 版。选 `-setup.exe` 安装，或将 `.zip` 完整解压后运行主程序，保留同目录的 `asr/` 文件夹。
 
-默认版包含原创角色和鲸鱼娘。只想保留原创角色时，选择文件名含 `no-third-party-characters` 的版本。两版都支持单张 PNG、WebP 和 ZIP 角色包。
+默认以文字和表情显示助手状态。标准版另含鲸鱼娘的动漫立绘和 Q 版，文件名含 `no-third-party-characters` 的版本不附带角色图片。两版都支持导入单张 PNG、WebP 和 ZIP 角色包。
 
 - 运行 YADA 需要 [Microsoft Edge WebView2 运行时](https://developer.microsoft.com/zh-cn/microsoft-edge/webview2/#download)和 [Visual C++ v14 x64 运行库](https://aka.ms/vc14/vc_redist.x64.exe)。安装版会在缺少 WebView2 时联网安装。
 - 请另行安装 [Simplex Hub 和 Worker](https://github.com/Hazer-BJTU/simplex-cpp/blob/v1.5.3/docs/getting-started/installation.md#windows)（已验证 1.5.3）。Hub 需要 x64 Node.js 22.18 或更高版本。按[上游说明](https://github.com/Hazer-BJTU/simplex-cpp/blob/v1.5.3/docs/deployment/hub.md)配置模型和凭据。
@@ -28,7 +28,7 @@ YADA 默认检测 `127.0.0.1:8800`，复用已有 Hub，端口空闲时自动在
 
 ## 角色包
 
-ZIP 包含 [`character.json`](artwork/default/character.json) 和清单引用的 PNG 或 WebP。整包最大 32 MiB，单张最大 4 MiB、边长不超过 4096 像素。支持导入 v1 角色包和单张图片。导入相同 `id` 的角色包可更新本机角色。
+ZIP 包含 [`character.json`](artwork/deepseek-whale/character.json) 和清单引用的 PNG 或 WebP。整包最大 32 MiB，单张最大 4 MiB、边长不超过 4096 像素。支持导入 v1 角色包和单张图片。导入相同 `id` 的角色包可更新本机角色。
 
 v2 角色包按画风组织。每种画风的 `assets` 列出相对路径，`frames` 定义独立立绘或图集中的姿态，`bindings` 将行为绑定到姿态。只需绑定 `idle.default` 即可使用。缺少专用姿态时会复用相近姿态或默认站姿。
 
@@ -63,4 +63,4 @@ v2 角色包按画风组织。每种画风的 `assets` 列出相对路径，`fra
 
 各阶段的模型可独立选择，由应用按需下载并校验 SHA-256，或导入[模型清单](asr/models.json)中的原始文件。模型保存在应用旁的 `models/asr/`，不可写时使用当前用户的数据目录。可用 `YADA_ASR_HOME` 自定义位置。升级后仍可使用原有的 `sherpa-v1/` 模型。
 
-应用图标改绘自 [Simplex 标志](https://github.com/Hazer-BJTU/simplex-cpp/blob/v1.5.3/assets/simplex-logo-v4.svg)（[MIT 许可](src-tauri/icons/LICENSE.txt)）。默认桌宠由 AI 生成。[鲸鱼娘素材及来源](artwork/deepseek-whale/CREDITS.txt) · CC BY-NC-SA 4.0。
+应用图标改绘自 [Simplex 标志](https://github.com/Hazer-BJTU/simplex-cpp/blob/v1.5.3/assets/simplex-logo-v4.svg)（[MIT 许可](src-tauri/icons/LICENSE.txt)）。[鲸鱼娘素材及来源](artwork/deepseek-whale/CREDITS.txt) · AI 改绘 · CC BY-NC-SA 4.0。

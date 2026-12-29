@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { readdir, readFile } from 'node:fs/promises'
 import { strToU8, zipSync } from 'fflate'
+import { PNG } from 'pngjs'
 import { unpack } from '../src/characterImport.ts'
 import { localCharacters } from '../src/personal.ts'
 import { bundled } from '../artwork/pack.ts'
@@ -15,7 +16,7 @@ const manifest = {
   credits,
   styles: { base: { name: '标准', poses: { idle: 'idle.png' } } },
 }
-const png = await readFile('artwork/default/chibi/base.png')
+const png = PNG.sync.write(new PNG({ width: 256, height: 256, fill: true }))
 function fixture(data: unknown, extra: Record<string, Uint8Array> = {}) {
   return zipSync(
     { 'character.json': strToU8(JSON.stringify(data)), 'idle.png': png, ...extra },
@@ -23,43 +24,41 @@ function fixture(data: unknown, extra: Record<string, Uint8Array> = {}) {
   )
 }
 
-test('bundled character directories are directly importable ZIP packs including attribution', async () => {
-  for (const id of ['default', 'deepseek-whale']) {
-    const dir = 'artwork/' + id
-    const files: Record<string, Uint8Array> = {}
-    for (const entry of await readdir(dir, { recursive: true, withFileTypes: true })) {
-      if (!entry.isFile()) continue
-      const path = entry.parentPath.replaceAll('\\', '/') + '/' + entry.name
-      files[id + '/' + path.slice(dir.length + 1)] = await readFile(path)
-    }
-    const pack = unpack(zipSync(files, { level: 0 }))
-    assert.equal(pack.version, 2)
-    assert.equal(pack.id, id)
-    assert.deepEqual(
-      pack.styles.map((s) => s.id),
-      ['chibi', 'anime'],
-    )
-    for (const style of pack.styles) {
-      assert.equal(Object.keys(style.assets).length, 2)
-      assert.equal(Object.keys(style.frames).length, 7)
-      assert.equal(Object.keys(style.bindings).length, 10)
-      const idle = selectFrame(style, 'idle.default')
-      const work = selectFrame(style, 'task.working')
-      const wait = selectFrame(style, 'attention.approval')
-      assert.ok(style.assets[idle.asset] instanceof Blob)
-      assert.notEqual(idle.asset, work.asset)
-      assert.equal(selectFrame(style, 'task.thinking').asset, work.asset)
-      assert.equal(selectFrame(style, 'attention.question'), wait)
-      assert.equal(selectFrame(style, 'result.failed'), wait)
-      assert.equal(selectFrame(style, 'result.cancelled'), idle)
-      assert.ok(work.crop)
-    }
-    if (id === 'default') assert.deepEqual(pack.credits, { notice: 'AI 生成' })
-    else {
-      assert.equal(pack.credits.license, 'CC BY-NC-SA 4.0')
-      assert.equal(pack.details, (await readFile(dir + '/CREDITS.txt', 'utf8')).trim())
-    }
+test('the whale directory imports directly as a ZIP with both styles and attribution', async () => {
+  const id = 'deepseek-whale'
+  const dir = 'artwork/' + id
+  const files: Record<string, Uint8Array> = {}
+  for (const entry of await readdir(dir, { recursive: true, withFileTypes: true })) {
+    if (!entry.isFile()) continue
+    const path = entry.parentPath.replaceAll('\\', '/') + '/' + entry.name
+    files[id + '/' + path.slice(dir.length + 1)] = await readFile(path)
   }
+  const pack = unpack(zipSync(files, { level: 0 }))
+  assert.equal(pack.version, 2)
+  assert.equal(pack.id, id)
+  assert.deepEqual(
+    pack.styles.map((s) => s.id),
+    ['chibi', 'anime'],
+  )
+  for (const style of pack.styles) {
+    assert.equal(new Set(Object.values(style.assets)).size, 7)
+    assert.equal(Object.keys(style.frames).length, 7)
+    assert.equal(Object.keys(style.bindings).length, 10)
+    for (const src of Object.values(style.assets)) {
+      assert.ok(src instanceof Blob)
+      assert.equal(src.type, 'image/webp')
+    }
+    const idle = selectFrame(style, 'idle.default')
+    const work = selectFrame(style, 'task.working')
+    const wait = selectFrame(style, 'attention.approval')
+    assert.notEqual(idle.asset, work.asset)
+    assert.notEqual(selectFrame(style, 'task.thinking').asset, work.asset)
+    assert.equal(selectFrame(style, 'attention.question'), wait)
+    assert.equal(selectFrame(style, 'result.failed'), wait)
+    assert.equal(selectFrame(style, 'result.cancelled'), idle)
+  }
+  assert.equal(pack.credits.license, 'CC BY-NC-SA 4.0')
+  assert.equal(pack.details, (await readFile(dir + '/CREDITS.txt', 'utf8')).trim())
 })
 
 test('single-pose packs keep the four text fields and use the standing pose throughout', () => {

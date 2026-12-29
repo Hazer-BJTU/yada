@@ -11,19 +11,23 @@
   "styles": {
     "chibi": {
       "name": "Q 版",
-      "aspect": 0.7,
       "assets": {
-        "base": "chibi/base.png",
-        "sheet": "chibi/poses.png"
+        "base": "chibi/base.webp",
+        "smile": "chibi/smile.webp",
+        "hair": "chibi/hair.webp",
+        "ponder": "chibi/ponder.webp",
+        "observe": "chibi/observe.webp",
+        "wait": "chibi/wait.webp",
+        "done": "chibi/done.webp"
       },
       "frames": {
-        "stand": { "asset": "base", "bounds": [604, 14, 1244] },
-        "smile": { "asset": "sheet", "bounds": [283, 3, 491] },
-        "hair": { "asset": "sheet", "bounds": [764, 3, 491] },
-        "ponder": { "asset": "sheet", "bounds": [1213, 5, 491] },
-        "observe": { "asset": "sheet", "bounds": [283, 516, 1004], "mirror": true },
-        "wait": { "asset": "sheet", "bounds": [765, 518, 1004] },
-        "done": { "asset": "sheet", "bounds": [1213, 515, 1004] }
+        "stand": { "asset": "base" },
+        "smile": { "asset": "smile" },
+        "hair": { "asset": "hair" },
+        "ponder": { "asset": "ponder" },
+        "observe": { "asset": "observe", "mirror": true },
+        "wait": { "asset": "wait" },
+        "done": { "asset": "done" }
       },
       "bindings": {
         "idle.default": "stand",
@@ -40,19 +44,23 @@
     },
     "anime": {
       "name": "动漫立绘",
-      "aspect": 0.6,
       "assets": {
-        "base": "anime/base.png",
-        "sheet": "anime/poses.png"
+        "base": "anime/base.webp",
+        "smile": "anime/smile.webp",
+        "hair": "anime/hair.webp",
+        "ponder": "anime/ponder.webp",
+        "observe": "anime/observe.webp",
+        "wait": "anime/wait.webp",
+        "done": "anime/done.webp"
       },
       "frames": {
-        "stand": { "asset": "base", "bounds": [483, 9, 1527] },
-        "smile": { "asset": "sheet", "bounds": [241, 3, 614] },
-        "hair": { "asset": "sheet", "bounds": [628, 3, 614] },
-        "ponder": { "asset": "sheet", "bounds": [1029, 2, 614] },
-        "observe": { "asset": "sheet", "bounds": [237, 632, 1242], "mirror": true },
-        "wait": { "asset": "sheet", "bounds": [634, 630, 1243] },
-        "done": { "asset": "sheet", "bounds": [1031, 630, 1242] }
+        "stand": { "asset": "base" },
+        "smile": { "asset": "smile" },
+        "hair": { "asset": "hair" },
+        "ponder": { "asset": "ponder" },
+        "observe": { "asset": "observe", "mirror": true },
+        "wait": { "asset": "wait" },
+        "done": { "asset": "done" }
       },
       "bindings": {
         "idle.default": "stand",

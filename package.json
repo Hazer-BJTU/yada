@@ -36,6 +36,7 @@
     "yaml": "2.9.1"
   },
   "devDependencies": {
+    "@cwasm/webp": "0.1.5",
     "@hazer-bjtu/simplex-hub": "1.5.3",
     "@tauri-apps/cli": "2.13.1",
     "@types/react": "19.3.4",
