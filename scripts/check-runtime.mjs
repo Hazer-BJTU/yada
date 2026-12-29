@@ -140,7 +140,8 @@ try {
     options,
     welcomed = false,
     historyPages = 0,
-    historyDone = false
+    historyDone = false,
+    compactHistory = false
   const wire = (message) => ws.send(JSON.stringify({ v: 1, session, ...message }))
   ws.on('message', (bytes) => {
     const frame = JSON.parse(bytes.toString('utf8'))
@@ -153,6 +154,7 @@ try {
       historyPages++
       const d = frame.envelope.data
       if (d.total === 2 && d.next === 2) historyDone = true
+      if (view?.compactResult && d.total === 0) compactHistory = true
     }
     view?.receive(frame)
   })
@@ -171,6 +173,8 @@ try {
         limit: 10,
         user_cursor: f.cursor,
       })
+    else if (op === 'compact')
+      wire({ type: 'input', operation: 'compact', request_id, options: f.options })
     else if (op === 'input')
       wire({
         type: f.run ? 'signal' : 'input',
@@ -217,10 +221,24 @@ try {
   assert.equal(options.model.current.reasoning_effort, effort)
   assert.equal(options.confirmation.current.mode, 'ask')
   assert.equal(view.mem.options.menu.approval, 'deny')
+  const previousRun = view.completedRun
+  view.setDraft('保留这行草稿')
+  assert.ok(view.compact(view.target))
+  assert.equal(view.compact(view.target), false)
+  await until(() => !view.compacting, 'context compaction')
+  assert.equal(view.error, '')
+  assert.equal(view.warning, '')
+  assert.ok(view.compactResult?.summary)
+  assert.equal(view.compactResult.turns, 2)
+  await until(() => compactHistory, 'history after compaction')
+  assert.equal(view.displayed.length, 0)
+  assert.equal(view.mem.draft, '保留这行草稿')
+  assert.equal(view.completedRun, previousRun)
+  assert.equal(view.liveRun, '')
   console.log(
     'PASS Simplex ' +
       version +
-      ' / Panel v1 / local process / turn settings / deny tool / 64 steering messages / history pages ' +
+      ' / Panel v1 / local process / turn settings / deny tool / 64 steering messages / compact / history pages ' +
       historyPages,
   )
 } finally {

@@ -192,6 +192,37 @@
   color: var(--muted);
   background: var(--wash);
 }
+.chat .composer .turn-options button.compact-context {
+  margin-left: auto;
+  width: 26px;
+  height: 26px;
+  padding: 5px;
+  color: var(--muted);
+  background: transparent;
+}
+.chat .composer .turn-options button.compact-context:enabled:hover {
+  background: var(--wash);
+  color: var(--panel-ink);
+}
+.compact-summary {
+  margin-bottom: 12px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.compact-summary summary {
+  cursor: pointer;
+}
+.compact-summary div {
+  margin-top: 6px;
+  max-height: min(32vh, 240px);
+  overflow: auto;
+  scrollbar-width: thin;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: text;
+  color: var(--panel-ink);
+  font-size: var(--message-size, 14px);
+}
 @media (max-width: 390px) {
   .turn-choice svg:first-child {
     display: none;
@@ -631,6 +662,9 @@
   }
 }
 @media (prefers-reduced-motion: no-preference) {
+  .compact-context[aria-busy='true'] svg {
+    animation: compact-spin 1s linear infinite;
+  }
   .panel-surface {
     transition: opacity 180ms ease-out, transform 180ms ease-out;
   }
@@ -654,5 +688,10 @@
   }
   .request-content.step {
     animation: review-step 140ms ease-out both;
+  }
+}
+@keyframes compact-spin {
+  to {
+    transform: rotate(360deg);
   }
 }

@@ -15,6 +15,8 @@ import {
   Brain,
   ShieldCheck,
   RefreshCw,
+  Minimize2,
+  LoaderCircle,
 } from 'lucide-react'
 import { Answer } from './Markdown'
 import type { Line } from './history'
@@ -92,6 +94,18 @@ function TurnControls({ view, dispatch, fail }: Props & { fail: (e: string) => v
           onClick={() => void dispatch({ kind: 'refreshOptions' }).catch(() => fail('无法获取运行选项'))}
         >
           <RefreshCw />
+        </button>
+      )}
+      {view.compactSupported && (
+        <button
+          className="icon compact-context"
+          title={view.compacting ? '正在压缩上下文…' : '压缩上下文 · 将当前会话总结为记忆，保留草稿'}
+          aria-label="压缩上下文"
+          aria-busy={view.compacting}
+          disabled={view.action !== 'input' || view.voice !== 'idle' || view.compacting}
+          onClick={() => void dispatch({ kind: 'compact' }).catch(() => fail('无法提交上下文压缩请求'))}
+        >
+          {view.compacting ? <LoaderCircle /> : <Minimize2 />}
         </button>
       )}
     </div>
@@ -206,6 +220,7 @@ export default function Chat({
   const content = useRef<HTMLDivElement>(null)
   const shown = useRef(generation)
   const completed = useRef(view.completedRun)
+  const compacted = useRef(view.compactResult?.run)
   const last = useRef(view.lastLive)
   const page = useRef(view.pageIndex)
   const limit = useRef(view.limit)
@@ -222,8 +237,9 @@ export default function Chat({
   const blocked = view.run && !steer
   const disabled = view.action === 'blocked' || !draft.trim() || sending || voice !== 'idle'
   const stop = !!view.run && (!steer || !draft.trim())
+  const stopLabel = view.compacting ? '取消压缩' : '取消任务'
   const actionLabel =
-    voice !== 'idle' ? '取消听写' : stop ? (view.cancelling ? '正在取消' : '取消任务') : '发送'
+    voice !== 'idle' ? '取消听写' : stop ? (view.cancelling ? '正在取消' : stopLabel) : '发送'
   useLayoutEffect(() => {
     if (view.serial >= serial.current) {
       setDraft(view.draft)
@@ -241,12 +257,16 @@ export default function Chat({
     })
   }
   useLayoutEffect(() => {
-    const pageChange = page.current !== view.pageIndex || limit.current !== view.limit
+    const pageChange =
+      page.current !== view.pageIndex ||
+      limit.current !== view.limit ||
+      compacted.current !== view.compactResult?.run
     const incoming = last.current < view.lastLive
     const reveal =
       !!generation && (shown.current !== generation || completed.current !== view.completedRun)
     shown.current = generation
     completed.current = view.completedRun
+    compacted.current = view.compactResult?.run
     last.current = view.lastLive
     page.current = view.pageIndex
     limit.current = view.limit
@@ -259,6 +279,7 @@ export default function Chat({
   }, [
     generation,
     view.completedRun,
+    view.compactResult?.run,
     view.pageIndex,
     view.limit,
     view.lastLive,
@@ -385,7 +406,14 @@ export default function Chat({
               {view.loadingPage ? '正在读取…' : '查看更早的消息'}
             </button>
           )}
-          {!lines.length && !outbox.length && !view.run && (
+          {view.compactResult && !older && (
+            <details className="compact-summary" key={view.compactResult.run}>
+              <summary>已压缩 {view.compactResult.turns} 轮对话 · 查看摘要</summary>
+              <div>{view.compactResult.summary}</div>
+              {view.compactResult.cleanupFailed && <small>摘要已保存，旧归档清理失败。</small>}
+            </details>
+          )}
+          {!lines.length && !outbox.length && !view.run && !view.compactResult && (
             <div className="welcome">
               <MessageSquare />
               <h2>{connected ? '有什么可以帮你？' : '会话已停止'}</h2>
@@ -458,6 +486,11 @@ export default function Chat({
           </button>
         </div>
       )}
+      {view.compacting && (
+        <small className="chat-hint" role="status">
+          {view.cancelling ? '正在取消压缩…' : '正在压缩上下文…'}
+        </small>
+      )}
       {view.warning && <small className="chat-hint">{view.warning}</small>}
       {(error || view.error) && (
         <div className="notice error" role="alert">
@@ -503,15 +536,17 @@ export default function Chat({
             placeholder={
               !connected
                 ? '启动后可发送，草稿会保留'
-                : steer
-                  ? view.pending
-                    ? view.pending + ' 条待合入，可继续追加…'
-                    : '补充当前任务的要求…'
-                  : blocked
-                    ? '当前任务无法追加，草稿会保留'
-                    : ctrlEnter
-                      ? 'Ctrl + Enter 发送'
-                      : '发送消息  ·  Shift + Enter 换行'
+                : view.compacting
+                  ? '可继续编辑草稿'
+                  : steer
+                    ? view.pending
+                      ? view.pending + ' 条待合入，可继续追加…'
+                      : '补充当前任务的要求…'
+                    : blocked
+                      ? '当前任务无法追加，草稿会保留'
+                      : ctrlEnter
+                        ? 'Ctrl + Enter 发送'
+                        : '发送消息  ·  Shift + Enter 换行'
             }
             onChange={(e) => edit(e.target.value)}
             onKeyDown={(e) => {

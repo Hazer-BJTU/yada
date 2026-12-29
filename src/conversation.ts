@@ -50,12 +50,43 @@ export const memory = (scope?: string): Memory => ({
 export const outstanding = (job: Delivery) => ['sending', 'forwarded', 'pending'].includes(job.status)
 const token = () => crypto.randomUUID()
 
+function storedSummary(env: Envelope) {
+  const { summary, durable, revision, removed_turns, memory_file, archive, archive_cleanup_error } =
+    env.data ?? {}
+  const saved =
+    (typeof memory_file === 'string' && memory_file.length > 0) ||
+    (archive?.restorable === true &&
+      archive.session_id === env.session_id &&
+      typeof archive.archive_id === 'string' &&
+      archive.archive_id.length > 0 &&
+      ['sqlite', 'json'].includes(archive.storage_kind))
+  if (
+    !saved ||
+    durable !== true ||
+    typeof summary !== 'string' ||
+    !summary.trim() ||
+    !Number.isSafeInteger(revision) ||
+    revision < 0 ||
+    !Number.isSafeInteger(removed_turns) ||
+    removed_turns < 0
+  )
+    return
+  return {
+    run: env.run_id,
+    turns: removed_turns as number,
+    summary,
+    cleanupFailed: !!archive_cleanup_error,
+  }
+}
+
 // One owner for an active subscription, even when the settings page or floating editor is open.
 export class Conversation {
   ready = false
   run = ''
   cancelling = false
   manualCompact = false
+  private compactRequest = ''
+  compactResult: ReturnType<typeof storedSummary>
   prompts: ConfirmationPrompt[] = []
   questions: OperatorQuestion[] = []
   plan = ''
@@ -126,6 +157,16 @@ export class Conversation {
   get pending() {
     return this.mem.deliveries.filter((d) => d.status === 'pending').length
   }
+  get compactSupported() {
+    return (
+      this.session.kind !== 'headless' &&
+      this.meta.capabilities.includes('context-compact') &&
+      !!this.session.worker_capabilities?.includes('context-compact')
+    )
+  }
+  get compacting() {
+    return !!this.compactRequest || this.manualCompact
+  }
   get canSteer() {
     return (
       !!this.run &&
@@ -139,6 +180,7 @@ export class Conversation {
     if (
       !this.ready ||
       !this.attached ||
+      !!this.compactRequest ||
       !this.worker ||
       !this.session.connected ||
       this.session.identity?.state !== 'live'
@@ -154,12 +196,11 @@ export class Conversation {
     if (this.cancelling) return '正在取消…'
     if (this.prompts.length) return '等待确认'
     if (this.questions.length) return '等待回答'
+    if (this.compacting) return '正在压缩上下文…'
     if (this.run)
-      return this.manualCompact
-        ? '压缩中…'
-        : this.mem.tools.some((t) => t.id.startsWith(this.run + '/') && t.result === undefined)
-          ? '执行中…'
-          : '思考中…'
+      return this.mem.tools.some((t) => t.id.startsWith(this.run + '/') && t.result === undefined)
+        ? '执行中…'
+        : '思考中…'
     if (this.mem.options.waiting) return '正在同步选项…'
     return this.action === 'blocked' ? '正在受理…' : ''
   }
@@ -187,6 +228,8 @@ export class Conversation {
     clearTimeout(this.optionsTimer)
     this.attached = false
     this.ready = false
+    this.compactRequest = ''
+    this.manualCompact = false
     this.history = undefined
     this.unknown()
   }
@@ -201,6 +244,8 @@ export class Conversation {
       this.run = ''
       this.cancelling = false
       this.manualCompact = false
+      this.compactRequest = ''
+      this.compactResult = undefined
     }
     this.notify()
     void this.send('watch', { session: this.id, request, since }).catch((e) => {
@@ -237,6 +282,33 @@ export class Conversation {
     if (!row.text.trim()) return
     this.mem.lines.push({ ...row, live: ++this.live })
     if (this.mem.lines.length > 100) this.mem.lines.shift()
+  }
+  compact(target: string) {
+    if (
+      target !== this.target ||
+      !this.compactSupported ||
+      this.action !== 'input' ||
+      this.session.identity?.worker_id !== this.worker
+    )
+      return false
+    // Reserve the input before notifying subscribers. A Hub acknowledgement
+    // only means forwarded, so keep it reserved until the Worker replies.
+    const request = token()
+    this.compactRequest = request
+    this.error = ''
+    this.warning = ''
+    this.notify()
+    void this.send('compact', {
+      session: this.id,
+      worker: this.worker,
+      request,
+      options: this.mem.options.payload(),
+    }).catch((e) => {
+      if (this.compactRequest !== request) return
+      this.compactRequest = ''
+      this.report(e)
+    })
+    return true
   }
   submit(text: string, target: string) {
     if (!text.trim()) return false
@@ -543,6 +615,10 @@ export class Conversation {
       return
     }
     if (env.event === 'input_rejected') {
+      if (this.compactRequest && this.compactRequest === (data.request_id ?? env.request_id)) {
+        this.compactRequest = ''
+        this.error = String(data.message || '上下文压缩请求未被接收')
+      }
       if (root && root.status !== 'committed') {
         root.status = 'rejected'
         root.reason = data.message
@@ -554,15 +630,18 @@ export class Conversation {
       return
     }
     if (env.event === 'input_admitted' || env.event === 'run_started') {
+      const ownCompact = !!this.compactRequest && this.compactRequest === env.request_id
+      if (ownCompact) this.compactRequest = ''
       if (this.run !== env.run_id) {
         this.run = env.run_id
         this.liveRun = ''
         this.runSentAt = undefined
-        this.manualCompact = data.operation === 'compact'
+        this.manualCompact = false
         this.cancelling = false
       }
+      if (ownCompact || data.operation === 'compact') this.manualCompact = true
       if (!replay && root?.sentAt !== undefined) this.runSentAt = root.sentAt
-      if (env.event === 'run_started' && !replay && !this.manualCompact && data.operation !== 'compact') {
+      if (env.event === 'run_started' && !replay && !this.manualCompact) {
         this.liveRun = env.run_id
         // A live submission from another client has no local send timestamp.
         this.runSentAt ??= performance.now()
@@ -580,6 +659,7 @@ export class Conversation {
         if (data.active === true && env.run_id) this.run = env.run_id
         else if (data.active === false) {
           this.run = ''
+          this.manualCompact = false
           this.cancelling = false
         }
         if (data.cancelling === true) this.cancelling = true
@@ -588,7 +668,7 @@ export class Conversation {
         if (!root && !replay) this.loadHistory()
         break
       case 'model_response': {
-        if (!replay) {
+        if (!replay && !this.manualCompact) {
           if (!this.loadingPage) this.history = undefined
           this.append({
             role: 'assistant',
@@ -614,16 +694,28 @@ export class Conversation {
           if (prev) prev.result = String(t.output?.raw ?? '已返回').slice(0, 8192)
         }
         break
-      case 'compact_finished':
-        if (!replay) this.loadHistory()
+      case 'compact_finished': {
+        const result = storedSummary(env)
+        if (!result) break
+        this.compactResult = result
+        if (replay) break
+        // Retire outstanding pages so late replies cannot restore archived turns.
+        this.history = undefined
+        this.clearPage()
+        this.mem.lines = []
+        this.older = false
+        this.loadHistory()
         break
+      }
       case 'run_finished': {
+        const compact = this.manualCompact
         const completed =
           !replay &&
-          !this.manualCompact &&
+          !compact &&
           data.status === 'completed' &&
           !!env.run_id &&
           this.run === env.run_id
+        if (this.compactRequest === env.request_id) this.compactRequest = ''
         this.liveRun = ''
         this.runSentAt = undefined
         this.run = ''
@@ -636,12 +728,13 @@ export class Conversation {
           if (j.worker === this.worker && j.run === env.run_id && outstanding(j)) j.status = 'unknown'
         }
         if (!replay) {
+          const task = compact ? '上下文压缩' : '本轮任务'
           this.warning =
             data.status === 'completed'
               ? ''
               : data.status === 'cancelled'
-                ? '已取消本轮任务'
-                : String(data.error || '本轮任务未完成')
+                ? '已取消' + task
+                : String(data.error || task + '未完成')
           if (completed) {
             this.completedRun = env.run_id
             this.clearPage()
@@ -724,6 +817,7 @@ export class Conversation {
         }
       }
       if (frame.type === 'error') {
+        if (id === this.compactRequest) this.compactRequest = ''
         if (frame.request?.operation === 'cancel') this.cancelling = false
         if (id === this.history?.id) this.history = undefined
         this.pendingAction.delete(

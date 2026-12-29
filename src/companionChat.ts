@@ -10,7 +10,7 @@ export type ChatCommand =
   | ({ kind: 'option' } & Choice)
   | { kind: 'refreshOptions' }
   | { kind: 'draft' | 'send'; serial: number; text: string }
-  | { kind: 'mic' | 'cancelVoice' | 'cancel' | 'latest' | 'newer' | 'clearError' }
+  | { kind: 'mic' | 'cancelVoice' | 'cancel' | 'compact' | 'latest' | 'newer' | 'clearError' }
   | { kind: 'older'; before?: Boundary }
   | { kind: 'dismiss'; request: string }
   | { kind: 'answer'; id: string; value: string | number }
@@ -49,6 +49,9 @@ export function chatSnapshot(
     action,
     pending,
     cancelling,
+    compactSupported: view.compactSupported,
+    compacting: view.compacting,
+    compactResult: view.compactResult,
     hasOlder: view.hasOlder,
     pageIndex: view.pageIndex,
     loadingPage: view.loadingPage,
@@ -121,6 +124,10 @@ export function handleChat(
     return
   }
   if (event.target !== view.target) return
+  if (cmd.kind === 'compact') {
+    if (voice.stage === 'idle') view.compact(event.target)
+    return
+  }
   if (cmd.kind === 'option') {
     if (!view.choose(cmd)) view.notify()
     return

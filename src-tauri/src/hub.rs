@@ -27,6 +27,7 @@ struct Connection {
     tx: mpsc::Sender<Value>,
     paged: bool,
     steer: bool,
+    compact: bool,
     proof_file: std::path::PathBuf,
     // A library name alone cannot prove the target of an old session snapshot.
     created: Mutex<HashMap<String, (String, String)>>,
@@ -148,6 +149,29 @@ pub struct PromptInput {
     options: Option<TurnOptions>,
 }
 
+// A compact input starts a run with the current turn options and no content.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CompactInput {
+    session: String,
+    worker: String,
+    request: String,
+    options: TurnOptions,
+}
+
+impl CompactInput {
+    fn submission(&self, session: &Value, supported: bool) -> Reply {
+        check_target(session, &self.worker, None)?;
+        if !supported || !supports(&session["worker_capabilities"], "context-compact") {
+            return Err("当前 Hub 或 Worker 不支持上下文压缩".into());
+        }
+        checked_input(json!({
+            "v": 1, "type": "input", "operation": "compact",
+            "session": self.session, "request_id": name(&self.request)?, "options": self.options
+        }))
+    }
+}
+
 // Hub acceptance only confirms forwarding. The Worker settles the request in a separate event.
 fn submission(s: &Value, input: &PromptInput, steer: bool) -> Reply {
     let PromptInput {
@@ -177,6 +201,10 @@ fn submission(s: &Value, input: &PromptInput, steer: bool) -> Reply {
             .as_ref()
             .map_or_else(|| json!(TurnOptions::default()), |o| json!(o));
     }
+    checked_input(msg)
+}
+
+fn checked_input(msg: Value) -> Reply {
     if serde_json::to_vec(&msg).map_err(|e| e.to_string())?.len() > 256 * 1024 {
         return Err("本条消息超出协议上限，请分段发送".into());
     }
@@ -302,6 +330,7 @@ pub async fn connect(
     features.retain(|feature| live.contains(feature));
     let paged = features.iter().any(|v| v == "transcript-pages");
     let steer = features.iter().any(|v| v == "steer");
+    let compact = features.iter().any(|v| v == "context-compact");
     let data_dir = window
         .app_handle()
         .path()
@@ -321,6 +350,7 @@ pub async fn connect(
         tx,
         paged,
         steer,
+        compact,
         proof_file,
         created: Mutex::new(proofs),
     });
@@ -467,6 +497,7 @@ pub enum Action {
         worker: String,
     },
     Input(PromptInput),
+    Compact(CompactInput),
     Cancel {
         session: String,
         worker: String,
@@ -697,6 +728,10 @@ impl Connection {
                 let s = self.session(&input.session).await?;
                 self.ws(submission(&s, &input, self.steer)?).await
             }
+            Compact(input) => {
+                let s = self.session(&input.session).await?;
+                self.ws(input.submission(&s, self.compact)?).await
+            }
             Cancel {
                 session,
                 worker,
@@ -832,6 +867,34 @@ mod tests {
             serde_json::from_value::<Action>(json!({"op":"options","session":"desk","worker":"w"}))
                 .is_ok()
         );
+    }
+    #[test]
+    fn compact_requires_both_capabilities_and_never_sends_a_message() {
+        let options = json!({"confirmation":{"mode":"deny"},"model":{"model":"test","reasoning_effort":"high"}});
+        let action =
+            json!({"op":"compact","session":"desk","worker":"w","request":"c1","options":options});
+        let Action::Compact(input) = serde_json::from_value(action.clone()).unwrap() else {
+            panic!("wrong action")
+        };
+        let mut s = json!({"connected":true,"identity":{"state":"live","worker_id":"w"},"worker_capabilities":["context-compact"]});
+        assert_eq!(
+            input.submission(&s, true).unwrap(),
+            json!({
+                "v":1, "type":"input", "operation":"compact", "session":"desk",
+                "request_id":"c1", "options": options
+            })
+        );
+        assert!(input.submission(&s, false).is_err());
+        s["identity"]["worker_id"] = json!("new-worker");
+        assert!(input.submission(&s, true).is_err());
+        s["identity"]["worker_id"] = json!("w");
+        s["worker_capabilities"] = json!(["steer"]);
+        assert!(input.submission(&s, true).is_err());
+        for key in ["text", "run", "content"] {
+            let mut invalid = action.clone();
+            invalid[key] = json!("draft");
+            assert!(serde_json::from_value::<Action>(invalid).is_err());
+        }
     }
     #[test]
     fn steering_requires_both_capabilities_and_the_same_live_run() {

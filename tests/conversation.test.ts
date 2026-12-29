@@ -463,8 +463,8 @@ test('retains the draft on manual compaction and ignores unrelated sessions', ()
   assert.equal(view.mem.draft, '待发')
 })
 
-function companion() {
-  const context = desk()
+function companion(capabilities = ['steer']) {
+  const context = desk(capabilities, capabilities)
   const { view } = context
   const editor = { owner: 'first', serial: 0 }
   const voice = { stage: 'idle' as const, toggle() {}, cancel() {}, release() {} }
@@ -474,6 +474,133 @@ function companion() {
   const snapshot = () => chatSnapshot(view, editor, sessions, ['desk'], voice.stage)
   return { ...context, dispatch, snapshot, sessions }
 }
+
+test('the compact button requires both capabilities and an idle current session', () => {
+  for (const [hub, worker] of [[[], ['context-compact']], [['context-compact'], []]]) {
+    const { view } = desk(hub, worker)
+    assert.equal(view.compactSupported, false)
+    assert.equal(view.compact(view.target), false)
+  }
+  const { view, push, dispatch, snapshot, sent } = companion(['steer', 'context-compact'])
+  assert.equal(snapshot().compactSupported, true)
+  dispatch({ kind: 'compact' }, 'stale')
+  dispatch({ kind: 'compact' }, view.target, 'another-window')
+  push('run_started')
+  assert.equal(view.action, 'steer')
+  dispatch({ kind: 'compact' })
+  assert.equal(sent.some((m) => m.op === 'compact'), false)
+})
+
+test('manual compact sends options once, never submits a draft and keeps cancellation available', () => {
+  const { view, push, dispatch, snapshot, sent } = companion(['steer', 'context-compact'])
+  push('options', optionsEvent, '')
+  dispatch({ kind: 'option', field: 'model', value: 'm2' })
+  dispatch({ kind: 'option', field: 'approval', value: 'deny' })
+  dispatch({ kind: 'draft', serial: 1, text: '不发送' })
+  dispatch({ kind: 'compact' })
+  const job = sent.at(-1)!
+  const id = String(job.request)
+  assert.deepEqual(job, {
+    op: 'compact',
+    session: 'desk',
+    worker: 'w1',
+    request: id,
+    options: { confirmation: { mode: 'deny' }, model: { model: 'm2' } },
+  })
+  assert.equal(snapshot().compacting, true)
+  view.receive({ type: 'accepted', session: 'desk', request_id: id })
+  dispatch({ kind: 'compact' })
+  assert.equal(sent.filter((m) => m.op === 'compact').length, 1)
+  assert.equal(view.action, 'blocked')
+  push('input_admitted', { operation: 'compact' }, 'c', 'w1', id)
+  push('run_started', {}, 'c')
+  push('model_response', { content: [{ type: 'text', raw: '不重复显示摘要' }] }, 'c')
+  assert.equal(view.liveRun, '')
+  assert.equal(view.canSteer, false)
+  assert.equal(view.mem.lines.length, 0)
+  assert.equal(view.mem.deliveries.length, 0)
+  assert.equal(snapshot().draft, '不发送')
+  dispatch({ kind: 'draft', serial: 2, text: '压缩时继续编辑' })
+  dispatch({ kind: 'cancel' })
+  assert.equal(sent.at(-1)?.op, 'cancel')
+  push('run_finished', { status: 'cancelled' }, 'c')
+  assert.equal(view.compacting, false)
+  assert.equal(view.action, 'input')
+  assert.equal(snapshot().draft, '压缩时继续编辑')
+  assert.match(view.warning, /取消上下文压缩/)
+})
+
+test('rejections unlock only the related compact request and allow retry', () => {
+  const { view, push, sent } = desk(['context-compact'], ['context-compact'])
+  view.setDraft('保留')
+  assert.ok(view.compact(view.target))
+  const first = String(sent.at(-1)?.request)
+  view.receive({ type: 'error', session: 'desk', request_id: first, message: '拒绝' })
+  assert.equal(view.error, '拒绝')
+  assert.ok(view.compact(view.target))
+  const second = String(sent.at(-1)?.request)
+  push('input_rejected', { request_id: first })
+  assert.equal(view.compacting, true)
+  push('input_rejected', { request_id: second, message: '没有可压缩的对话' })
+  assert.equal(view.error, '没有可压缩的对话')
+  assert.equal(view.action, 'input')
+  assert.equal(view.mem.draft, '保留')
+  assert.ok(view.compact(view.target))
+  push('input_admitted', { operation: 'compact' }, 'c', 'w1', String(sent.at(-1)?.request))
+  assert.equal(view.compacting, true)
+  view.receive({ type: 'disconnected' })
+  assert.equal(view.compacting, false)
+})
+
+test('a local send failure releases the compact request without losing the draft', async () => {
+  const { view: example, subscribed } = desk(['context-compact'], ['context-compact'])
+  const view = new Conversation(example.session, example.meta, memory(), async (op) => {
+    if (op === 'compact') throw Error('Worker 已断开')
+  })
+  view.attach()
+  view.receive(subscribed)
+  view.setDraft('继续编辑')
+  assert.ok(view.compact(view.target))
+  await tick()
+  assert.equal(view.error, 'Worker 已断开')
+  assert.equal(view.action, 'input')
+  assert.equal(view.mem.draft, '继续编辑')
+})
+
+test('only durable compaction replaces scrollback, ignoring stale history and preserving active runs', () => {
+  const { view, push, sent } = desk(['session-history'], ['session-history'])
+  view.mem.lines.push({ role: 'user', text: '压缩前' })
+  push('run_started')
+  view.readOlder({ turn: 10, step: 0 })
+  const previous = sent.at(-1)!.request
+  const result = {
+    durable: true,
+    revision: 4,
+    summary: '摘要内容',
+    removed_turns: 3,
+    archive: { session_id: 'desk', archive_id: 'id', storage_kind: 'sqlite', restorable: true },
+  }
+  push('compact_finished', { ...result, durable: false })
+  push('compact_finished', { ...result, archive: null })
+  push('compact_finished', result, 'other-run')
+  assert.equal(view.compactResult, undefined)
+  assert.equal(view.displayed[0].text, '压缩前')
+  assert.ok(view.loadingPage)
+  push('compact_finished', { ...result, origin: 'automatic', archive_cleanup_error: 'cleanup' })
+  assert.equal(view.liveRun, 'task')
+  assert.equal(view.compacting, false)
+  assert.equal(view.loadingPage, false)
+  assert.deepEqual(view.compactResult, {
+    run: 'task',
+    turns: 3,
+    summary: '摘要内容',
+    cleanupFailed: true,
+  })
+  assert.notEqual(sent.at(-1)!.request, previous)
+  push('history', { request_id: previous, turns: [] })
+  assert.equal(view.displayed.length, 0)
+  assert.equal(view.pageIndex, 0)
+})
 
 test('typing only updates the draft cache, and stale events cannot overwrite or submit a draft', async () => {
   const { view, dispatch, snapshot, sent, push } = companion()
