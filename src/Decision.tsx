@@ -17,6 +17,7 @@ import {
   type PopupView,
   type DecisionSize,
 } from './decisions'
+import { ToolPreview } from './approval/Preview'
 import { usePanelAppearance, usePanelFrame } from './panelAppearance'
 import type { ChatCommand } from './companionChat'
 
@@ -28,44 +29,10 @@ const title = (item: DecisionItem) =>
 
 function Preview({ item }: { item: DecisionItem }) {
   if (item.kind === 'question') return <p className="question-text">{item.question.question}</p>
-  const p = item.prompt
-  const { command, path, cwd, diff, content, args, name } = describeRequest(p)
-  const raw = !command && !path && !diff && !content
   return (
     <>
-      {command && <pre className="command">{command}</pre>}
-      {path && <div className="request-path">{path}</div>}
-      {cwd && <small>工作目录　{cwd}</small>}
-      {diff ? (
-        <div className="difference">
-          <pre>
-            {diff.previous
-              .split('\n')
-              .map((s) => '- ' + s)
-              .join('\n')}
-          </pre>
-          <pre>
-            {diff.next
-              .split('\n')
-              .map((s) => '+ ' + s)
-              .join('\n')}
-          </pre>
-        </div>
-      ) : (
-        content && <pre>{content}</pre>
-      )}
-      {raw ? (
-        <pre>{args}</pre>
-      ) : (
-        <details>
-          <summary>
-            {p.arguments_truncated ? '部分参数' : '完整参数'} · {name}
-          </summary>
-          <pre>{args}</pre>
-        </details>
-      )}
       {!item.verified && <small>等待 Worker 身份核对</small>}
-      {p.arguments_truncated && <p className="error">参数被截断，仅可拒绝。请核对完整调用。</p>}
+      <ToolPreview request={describeRequest(item.prompt)} />
     </>
   )
 }

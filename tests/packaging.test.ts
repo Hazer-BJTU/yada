@@ -46,6 +46,7 @@ for (const whale of [true, false]) {
       'asr/yada-asr.exe',
       'LICENSE.txt',
       'ICON-LICENSE.txt',
+      'DIFF-LICENSE.txt',
       ...(whale ? ['WHALE-CREDITS.txt'] : []),
     ])
     const { version } = JSON.parse(readFileSync('package.json', 'utf8'))

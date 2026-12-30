@@ -584,11 +584,197 @@
 .request-content details pre {
   font-size: 12px;
 }
-.request-content .difference pre:first-child {
+.request-content .difference pre:first-of-type {
   color: var(--remove);
 }
-.request-content .difference pre:last-child {
+.request-content .difference pre:last-of-type {
   color: var(--add);
+}
+.review-summary {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: rgb(var(--surface-rgb) / 96%);
+  margin: 7px 0;
+  color: var(--muted);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.summary-line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.other-summary {
+  padding: 3px 0 5px;
+  overflow-wrap: anywhere;
+}
+.more-summaries {
+  max-height: 75px;
+  overflow: auto;
+  scrollbar-width: thin;
+}
+.review-summary button.link {
+  padding: 2px 0;
+  color: var(--link);
+  font: inherit;
+  display: block;
+}
+.review-summary button.summary-more {
+  color: var(--muted);
+  display: flex;
+  gap: 3px;
+  min-width: 0;
+}
+.review-summary .summary-more svg {
+  width: 14px;
+  height: 14px;
+  flex: none;
+}
+.review-summary button.switch-review {
+  margin-left: auto;
+  flex: none;
+}
+.command-row {
+  display: grid;
+  grid-template-columns: 2em minmax(0, 1fr);
+  align-items: baseline;
+  padding: 5px 0;
+}
+.command-row + .command-row:not(.pipe) {
+  border-top: 1px solid var(--panel-border);
+}
+.command-row.pipe {
+  padding: 0 0 4px;
+}
+.command-row[data-current], .edit-row[data-current] {
+  background: var(--wash);
+  box-shadow: inset 2px 0 var(--badge);
+}
+.command-row[data-current] .command-no {
+  padding-left: 5px;
+}
+.command-no,
+.command-note {
+  user-select: none;
+  font-size: 12px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.command-body {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1px 8px;
+  align-items: baseline;
+  min-width: 0;
+}
+.command-body pre {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+}
+.command-body > small {
+  flex-basis: 100%;
+}
+.command-note {
+  display: block;
+  margin-left: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.note-detail {
+  color: var(--muted);
+  font-weight: normal;
+}
+.command-note[data-active] {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.request-content [data-token="command"],
+.request-content [data-token="keyword"] {
+  color: var(--link);
+  font-weight: 600;
+}
+.request-content [data-token="string"] {
+  color: var(--add);
+}
+.request-content [data-token="comment"] {
+  color: var(--muted);
+}
+.request-content :is([data-token="variable"], [data-token="number"]) {
+  color: #8655a9;
+}
+:root[data-mode="dark"] .request-content :is([data-token="variable"], [data-token="number"]) {
+  color: #d1abf7;
+}
+.request-content [data-token="option"] {
+  display: inline-block;
+  max-width: 100%;
+  vertical-align: top;
+  color: color-mix(in srgb, var(--link) 70%, var(--panel-ink));
+}
+.request-content :is([data-token="operator"], [data-token="emphasis"]) {
+  font-weight: bold;
+  color: var(--panel-ink);
+}
+.review-summary button.link[data-tone="notice"],
+.command-note[data-tone="notice"] {
+  color: var(--badge);
+}
+.review-summary button.link[data-tone="warning"],
+.command-note[data-tone="warning"] {
+  color: var(--remove);
+  font-weight: 600;
+}
+.request-content [data-emphasis="warning"] {
+  text-decoration: underline 2px var(--remove);
+  text-underline-offset: 3px;
+}
+.edit-row .command-note {
+  grid-column: 2;
+  font-family: 'Segoe UI','Microsoft YaHei UI',sans-serif;
+}
+.review-summary .add,
+.edit-row.add {
+  color: var(--add);
+}
+.review-summary .remove,
+.edit-row.remove {
+  color: var(--remove);
+}
+.edit-row {
+  display: grid;
+  grid-template-columns: 1.5em minmax(0, 1fr);
+  font: 13px/1.6 Consolas, 'Microsoft YaHei UI', monospace;
+  padding: 1px 5px;
+}
+.edit-row > span {
+  user-select: none;
+  white-space: pre;
+}
+.edit-row code {
+  font: inherit;
+  white-space: break-spaces;
+  overflow-wrap: anywhere;
+  tab-size: 2;
+}
+.edit-row small {
+  display: inline-block;
+  margin-left: 6px;
+}
+.edit-row:not(.same) {
+  background: color-mix(in srgb, currentColor 9%, transparent);
+}
+.edit-row mark {
+  background: color-mix(in srgb, currentColor 20%, transparent);
+  color: inherit;
+}
+.request-content .edit-lines details {
+  margin: 0;
+}
+.edit-lines summary {
+  padding: 3px 6px;
+  background: var(--wash);
 }
 .review-actions {
   background: rgb(var(--surface-rgb) / max(0.94, var(--panel-alpha)));

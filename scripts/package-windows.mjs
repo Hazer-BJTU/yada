@@ -16,6 +16,7 @@ const base = 'YADA-' + cfg.version + '-windows-x64' + suffix
 const notices = {
   'LICENSE.txt': 'LICENSE',
   'ICON-LICENSE.txt': 'src-tauri/icons/LICENSE.txt',
+  'DIFF-LICENSE.txt': 'node_modules/diff/LICENSE',
   ...(whale ? { 'WHALE-CREDITS.txt': 'artwork/deepseek-whale/CREDITS.txt' } : {}),
 }
 const entries = [...speechFiles.map((name) => 'asr/' + name), ...Object.keys(notices)]
