@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="assets/yada.svg" alt="Yet Another Desktop Agent" width="860">
+  <img src="assets/yada.svg" alt="Yet Another Desktop Agent" width="774">
 </p>
 
 <p align="center">
