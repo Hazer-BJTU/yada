@@ -1,16 +1,14 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="520" height="152" viewBox="0 0 520 152" role="img" aria-labelledby="title">
-  <title id="title">YADA · Yet Another Desktop Agent</title>
+<svg xmlns="http://www.w3.org/2000/svg" width="860" height="122" viewBox="0 0 860 122" role="img" aria-labelledby="title">
+  <title id="title">Yet Another Desktop Agent</title>
   <metadata>Icon adapted from Simplex v4 · Copyright (c) 2026 Hazer · MIT · See ../src-tauri/icons/LICENSE.txt.</metadata>
   <style>
     #wordmark { fill: #202c36 }
-    #tagline { stroke: #526779 }
     @media (prefers-color-scheme: dark) {
       #wordmark { fill: #e6edf3 }
-      #tagline { stroke: #abbdce }
     }
   </style>
   <!-- The application icon is embedded so the SVG works as a standalone image on GitHub. -->
-  <g transform="translate(22 8) scale(.265625)">
+  <g transform="translate(5.6 6.6) scale(.2125)">
     <defs>
       <linearGradient id="porcelain" x1="0.27" y1="0" x2=".67" y2="1">
         <stop stop-color="#fff"/><stop offset=".55" stop-color="#F7FAFE"/><stop offset="1" stop-color="#E0E9F4"/>
@@ -43,42 +41,7 @@
       </g>
     </g>
   </g>
-  <g id="wordmark" transform="translate(182 22)" fill-rule="evenodd">
-    <path d="M0 0H20L40 33L60 0H80L49 50V78H31V50Z"/>
-    <path id="a" d="M72 78L103 0H123L154 78H135L129 62H97L91 78ZM102.5 47H123.5L113 18Z"/>
-    <path d="M160 0H191C217 0 233 15.7 233 39S217 78 191 78H160ZM178 15.5V62.5H190C205.6 62.5 214.5 53.7 214.5 39S205.6 15.5 190 15.5Z"/>
-    <use href="#a" x="159"/>
-  </g>
-  <g id="tagline" transform="translate(183 117) scale(0.95472 1)" fill="none" stroke-width="1.85" stroke-linejoin="round" stroke-linecap="round">
-    <g aria-label="YET">
-      <path transform="translate(0 0)" d="M0 0L5.9 7.8 11.8 0M5.9 7.8V13"/>
-      <path transform="translate(15.45 0)" d="M8.8 0H.4V13H8.8M.4 6.25H7.7"/>
-      <path transform="translate(27.9 0)" d="M0 0H11M5.5 0V13"/>
-    </g>
-    <g aria-label="ANOTHER">
-      <path transform="translate(48.8 0)" d="M0 13L5.7 0H6.4L12.1 13M2.3 8.35H9.8"/>
-      <path transform="translate(64.55 0)" d="M.4 13V0H.6L9.7 13H9.8V0"/>
-      <path transform="translate(78.3 0)" d="M11.6 6.5C11.6 2.35 9.3-.22 5.8-.22S0 2.35 0 6.5 2.3 13.22 5.8 13.22 11.6 10.65 11.6 6.5Z"/>
-      <path transform="translate(93.55 0)" d="M0 0H11M5.5 0V13"/>
-      <path transform="translate(108.2 0)" d="M.4 0V13M9.8 0V13M.4 6.3H9.8"/>
-      <path transform="translate(122.05 0)" d="M8.8 0H.4V13H8.8M.4 6.25H7.7"/>
-      <path transform="translate(134.5 0)" d="M.4 13V0H5.4C8.2 0 9.55 1.35 9.55 3.8S8.1 7.55 5.4 7.55H.4M5.7 7.55L10 13"/>
-    </g>
-    <g aria-label="DESKTOP">
-      <path transform="translate(154.4 0)" d="M.4 0H4.15C8.15 0 10.4 2.45 10.4 6.5S8.15 13 4.15 13H.4Z"/>
-      <path transform="translate(168.45 0)" d="M8.8 0H.4V13H8.8M.4 6.25H7.7"/>
-      <path transform="translate(180.9 0)" d="M9.2 2.55C8.6.73 7.05-.22 4.8-.22 2.3-.22.55 1.15.55 3.1.55 5.15 2.1 5.75 4.9 6.38 8.1 7.1 9.55 7.95 9.55 9.95 9.55 12.04 7.59 13.22 4.92 13.22 2.45 13.22.66 12.15 0 10.15"/>
-      <path transform="translate(194.3 0)" d="M.4 0V13M10 0L.4 9.35M4.4 5.6L10.3 13"/>
-      <path transform="translate(208.25 0)" d="M0 0H11M5.5 0V13"/>
-      <path transform="translate(222.9 0)" d="M11.6 6.5C11.6 2.35 9.3-.22 5.8-.22S0 2.35 0 6.5 2.3 13.22 5.8 13.22 11.6 10.65 11.6 6.5Z"/>
-      <path transform="translate(238.15 0)" d="M.4 13V0H5.2C7.86 0 9.5 1.46 9.5 4S7.86 8 5.2 8H.4"/>
-    </g>
-    <g aria-label="AGENT">
-      <path transform="translate(257.55 0)" d="M0 13L5.7 0H6.4L12.1 13M2.3 8.35H9.8"/>
-      <path transform="translate(273.3 0)" d="M11 3.4C10.4 1.12 8.58-.22 5.85-.22 2.3-.22 0 2.35 0 6.5S2.3 13.22 5.85 13.22C9.3 13.22 11.3 10.95 11.3 7.3H6.4"/>
-      <path transform="translate(288.55 0)" d="M8.8 0H.4V13H8.8M.4 6.25H7.7"/>
-      <path transform="translate(301 0)" d="M.4 13V0H.6L9.7 13H9.8V0"/>
-      <path transform="translate(314.75 0)" d="M0 0H11M5.5 0V13"/>
-    </g>
-  </g>
+  <text id="wordmark" x="132" y="81" font-family="Segoe UI, Helvetica Neue, Arial, sans-serif"
+        font-size="64" font-weight="600" letter-spacing="-1.4"
+        textLength="721" lengthAdjust="spacingAndGlyphs">Yet Another Desktop Agent</text>
 </svg>
