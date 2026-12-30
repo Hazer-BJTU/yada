@@ -2,6 +2,7 @@
 name = "yada"
 version = "0.8.0"
 description = "Yet Another Desktop Agent"
+license = "MIT"
 edition = "2024"
 publish = false
 

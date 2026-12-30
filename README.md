@@ -63,4 +63,8 @@ v2 角色包按画风组织。每种画风的 `assets` 列出相对路径，`fra
 
 各阶段的模型可独立选择，由应用按需下载并校验 SHA-256，或导入[模型清单](asr/models.json)中的原始文件。模型保存在应用旁的 `models/asr/`，不可写时使用当前用户的数据目录。可用 `YADA_ASR_HOME` 自定义位置。升级后仍可使用原有的 `sherpa-v1/` 模型。
 
-应用图标改绘自 [Simplex 标志](https://github.com/Hazer-BJTU/simplex-cpp/blob/v1.5.3/assets/simplex-logo-v4.svg)（[MIT 许可](src-tauri/icons/LICENSE.txt)）。[鲸鱼娘素材及来源](artwork/deepseek-whale/CREDITS.txt) · AI 改绘 · CC BY-NC-SA 4.0。
+## 许可证
+
+YADA 的源代码和文档采用 [MIT 许可证](LICENSE)。应用图标改绘自 [Simplex 标志](https://github.com/Hazer-BJTU/simplex-cpp/blob/v1.5.3/assets/simplex-logo-v4.svg)，保留[原 MIT 许可](src-tauri/icons/LICENSE.txt)。
+
+标准版中的[鲸鱼娘立绘](artwork/deepseek-whale/CREDITS.txt)由 AI 改绘，单独采用 [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/) 授权，仅限非商业使用。分享时须署名，分享改编作品时还须采用相同许可。`no-third-party-characters` 版不含这些立绘。

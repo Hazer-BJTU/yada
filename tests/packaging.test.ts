@@ -44,6 +44,7 @@ for (const whale of [true, false]) {
     assert.deepEqual(plan.files, [
       mainBinaryName + '.exe',
       'asr/yada-asr.exe',
+      'LICENSE.txt',
       'ICON-LICENSE.txt',
       ...(whale ? ['WHALE-CREDITS.txt'] : []),
     ])

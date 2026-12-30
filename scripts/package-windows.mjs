@@ -13,9 +13,12 @@ const cli = join(root, 'node_modules/@tauri-apps/cli/tauri.js')
 const dist = join(root, 'src-tauri/target/release')
 const out = join(root, 'build/windows')
 const base = 'YADA-' + cfg.version + '-windows-x64' + suffix
-const entries = speechFiles.map((name) => 'asr/' + name)
-entries.push('ICON-LICENSE.txt')
-if (whale) entries.push('WHALE-CREDITS.txt')
+const notices = {
+  'LICENSE.txt': 'LICENSE',
+  'ICON-LICENSE.txt': 'src-tauri/icons/LICENSE.txt',
+  ...(whale ? { 'WHALE-CREDITS.txt': 'artwork/deepseek-whale/CREDITS.txt' } : {}),
+}
+const entries = [...speechFiles.map((name) => 'asr/' + name), ...Object.keys(notices)]
 if (option('--plan')) {
   console.log(JSON.stringify({ base, files: [bin + '.exe', ...entries] }))
   process.exit(0)
@@ -76,9 +79,8 @@ verifyDesktop(exe)
 const resources = join(stage, 'resources')
 mkdirSync(resources)
 stageAsr(resources)
-copyFileSync(join(root, 'src-tauri/icons/LICENSE.txt'), join(resources, 'ICON-LICENSE.txt'))
-if (whale)
-  copyFileSync(join(root, 'artwork/deepseek-whale/CREDITS.txt'), join(resources, 'WHALE-CREDITS.txt'))
+for (const [name, source] of Object.entries(notices))
+  copyFileSync(join(root, source), join(resources, name))
 const sources = relative(join(root, 'src-tauri'), resources).replaceAll('\\', '/')
 installer.bundle.resources = Object.fromEntries(entries.map((name) => [sources + '/' + name, name]))
 const config = join(stage, 'bundle.json')

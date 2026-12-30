@@ -3,6 +3,7 @@
   "version": "0.8.0",
   "private": true,
   "description": "YADA — Yet Another Desktop Agent",
+  "license": "MIT",
   "type": "module",
   "engines": {
     "node": ">=22.18"

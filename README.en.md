@@ -63,4 +63,8 @@ The recommended combination uses Zipformer 14M for live Chinese previews, Silero
 
 Select each model independently. YADA downloads weights on demand and verifies SHA-256 hashes. You can also import the original files listed in the [model catalog](asr/models.json). Versions coexist in `models/asr/` beside the app, with a per-user fallback if that location is read-only. Set `YADA_ASR_HOME` to override the location. Existing `sherpa-v1/` models remain usable.
 
-The app icon adapts the [Simplex logo](https://github.com/Hazer-BJTU/simplex-cpp/blob/v1.5.3/assets/simplex-logo-v4.svg) ([MIT license](src-tauri/icons/LICENSE.txt)). [Whale companion artwork and credits](artwork/deepseek-whale/CREDITS.txt) · AI-assisted redraws · CC BY-NC-SA 4.0.
+## License
+
+YADA's source code and documentation are available under the [MIT License](LICENSE). The app icon adapts the [Simplex logo](https://github.com/Hazer-BJTU/simplex-cpp/blob/v1.5.3/assets/simplex-logo-v4.svg) and retains its [original MIT license](src-tauri/icons/LICENSE.txt).
+
+The standard edition includes [AI-assisted redraws of the whale companion](artwork/deepseek-whale/CREDITS.txt), licensed separately under [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/) for noncommercial use only. Give credit when sharing the artwork and use the same license for adaptations you share. The `no-third-party-characters` edition omits these illustrations.
