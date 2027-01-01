@@ -1,4 +1,5 @@
 import { source } from './shared/fields.ts'
+import { needsQuotes } from './shared/tokenize.ts'
 import type {
   Annotation,
   DiffLine,
@@ -18,7 +19,11 @@ type Field = {
   text: string
   styles: (TextStyle | undefined)[]
   levels: (Level | undefined)[]
-  notes: Map<number, Annotation[]>
+  notes: (Annotation[] | undefined)[]
+}
+
+function sameNotes(a?: Annotation[], b?: Annotation[]) {
+  return a === b || (a && b && a.length === b.length && a.every((note, i) => note === b[i]))
 }
 
 export function present(model: ReviewLayers): Presentation {
@@ -28,28 +33,30 @@ export function present(model: ReviewLayers): Presentation {
     let item = fields.get(path)
     if (!item) {
       const text = source(model.original, path)!
-      item = { text, styles: new Array(text.length), levels: new Array(text.length), notes: new Map() }
+      item = { text, styles: new Array(text.length), levels: new Array(text.length), notes: [] }
       fields.set(path, item)
     }
     return item
   }
   for (const { range, style } of model.highlights)
     field(range.field).styles.fill(style, range.start, range.end)
-  for (const note of [...model.annotations].reverse()) {
+  for (const note of model.annotations) {
     const r = note.range
     if (!r) continue
-    const data = field(r.field)
-    if (note.level !== 'info') data.levels.fill(note.level, r.start, r.end)
-    const notes = data.notes.get(r.start) ?? []
-    notes.unshift(note)
-    data.notes.set(r.start, notes)
+    for (const target of [r, ...(note.related ?? [])]) {
+      const { notes, levels } = field(target.field)
+      for (let i = target.start; i < target.end; i++) {
+        ;(notes[i] ??= []).push(note)
+        if (target === r && note.level !== 'info') levels[i] ??= note.level
+      }
+    }
   }
 
   function rowFor(range: TextRange, line?: DiffLine, other?: TextRange): ReviewRow {
     const { start, end } = range
     const data = field(range.field)
     const peer = other && field(other.field)
-    const notes: Annotation[] = []
+    const notes = new Set<Annotation>()
     const fragments: Fragment[] = []
     const changed: boolean[] = line?.parts ? new Array(end - start) : []
     let offset = 0
@@ -61,19 +68,28 @@ export function present(model: ReviewLayers): Presentation {
     const text = data.text.slice(start, end)
     for (let i = 0; i < text.length; i++) {
       const style = data.styles[start + i] ?? (other && peer?.styles[other.start + i])
-      const own = data.levels[start + i],
-        second = other && peer?.levels[other.start + i]
-      const level = second === 'warning' ? second : (own ?? second)
+      const own = data.notes[start + i]
+      const second = other && peer?.notes[other.start + i]
+      const hints = own && second ? [...own, ...second] : (own ?? second)
+      const firstLevel = data.levels[start + i]
+      const peerLevel = other && peer?.levels[other.start + i]
+      const level = peerLevel === 'warning' ? peerLevel : (firstLevel ?? peerLevel)
       const last = fragments.at(-1)
-      if (last && last.style === style && last.level === level && !!last.changed === !!changed[i])
+      if (
+        last &&
+        last.style === style &&
+        last.level === level &&
+        sameNotes(last.notes, hints) &&
+        !!last.changed === !!changed[i]
+      ) {
         last.text += text[i]
-      else fragments.push({ text: text[i], style, level, changed: changed[i] })
-      if (data.notes.has(start + i)) notes.push(...data.notes.get(start + i)!)
-      if (peer && other && peer.notes.has(other.start + i))
-        notes.push(...peer.notes.get(other.start + i)!)
+      } else {
+        fragments.push({ text: text[i], style, level, notes: hints, changed: changed[i] })
+        if (hints) for (const note of hints) notes.add(note)
+      }
     }
     for (const note of notes) placed.add(note)
-    return { fragments, notes, indent: 0 }
+    return { fragments, notes: [...notes] }
   }
 
   const rows: ReviewRow[] = []
@@ -83,7 +99,7 @@ export function present(model: ReviewLayers): Presentation {
     if (section.format === 'argument') {
       const { field: path, start, end } = section.range
       const arg = field(path).text.slice(start, end)
-      if (!arg || /[\s"']/.test(arg)) {
+      if (needsQuotes(arg)) {
         row.fragments = [
           { text: '"' },
           ...row.fragments.map((f) => ({ ...f, text: JSON.stringify(f.text).slice(1, -1) })),
@@ -99,7 +115,7 @@ export function present(model: ReviewLayers): Presentation {
       }
     } else {
       argumentsRow = undefined
-      rows.push({ ...row, indent: section.indent ?? 0, label: section.label })
+      rows.push(row)
     }
   }
   const edits = model.diffs.map((diff) => {
@@ -121,12 +137,5 @@ export function present(model: ReviewLayers): Presentation {
     return { ...diff, blocks }
   })
   const global = model.annotations.filter((n) => !placed.has(n))
-  const ordered = [
-    ...global,
-    ...rows.flatMap((r) => r.notes),
-    ...edits.flatMap((d) => d.blocks.flatMap((b) => b.lines.flatMap((l) => l.notes))),
-  ]
-  const warnings = ordered.filter((n) => n.level === 'warning')
-  const targets = warnings.length ? warnings : ordered.filter((n) => n.level === 'notice')
-  return { rows, edits, global, targets }
+  return { rows, edits, global }
 }

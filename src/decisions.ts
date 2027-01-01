@@ -1,6 +1,7 @@
 import type { ConfirmationPrompt, OperatorQuestion } from '@hazer-bjtu/simplex-hub/ui'
 import type { ReviewContext } from './approval/types.ts'
 import { editFields } from './approval/shared/fields.ts'
+import { needsQuotes, processWords } from './approval/shared/tokenize.ts'
 import type { Session } from './api.ts'
 import type { Conversation } from './conversation.ts'
 import type { PanelAppearance } from './panelAppearance.ts'
@@ -30,7 +31,12 @@ export function requests(chat: Conversation | undefined, sessions: Session[]): D
   function add(prompt: ConfirmationPrompt, worker: string | undefined | null, child: boolean) {
     if (!chat || !['awaiting-decision', 'awaiting-identity'].includes(prompt.state)) return
     items.push({
-      key: JSON.stringify([prompt.session_id, prompt.worker_id, prompt.run_id, prompt.confirmation_id]),
+      key: JSON.stringify([
+        prompt.session_id,
+        prompt.worker_id,
+        prompt.run_id,
+        prompt.confirmation_id,
+      ]),
       source: prompt.session_id,
       time: Date.parse(prompt.received_at) || 0,
       busy: chat.busy(prompt.confirmation_id),
@@ -83,30 +89,49 @@ export function describeRequest(p: ConfirmationPrompt) {
   const fields = (
     p.call?.arguments && typeof p.call.arguments === 'object' ? p.call.arguments : {}
   ) as Record<string, unknown>
-  function str(...keys: string[]) {
-    for (const key of keys) if (typeof fields[key] === 'string') return fields[key] as string
-  }
-  const path = str('path', 'file_path', 'filename', 'file')
-  const cwd = str('cwd', 'working_directory', 'workdir')
-  const command = str('command', 'cmd')
-  const content = str('content', 'text', 'source')
   const args = JSON.stringify(p.call?.arguments ?? {}, null, 2)
   const context: ReviewContext = {
     tool: { name, type: p.call?.type, security: p.call?.security, arguments: fields },
     truncated: !!p.arguments_truncated,
   }
+  // Track the exact aliases shown. Two keys with the same value are still distinct arguments.
+  const shown = new Set<string>()
+  function take(...keys: string[]) {
+    for (const key of keys) {
+      const value = fields[key]
+      if (typeof value === 'string' && value) {
+        shown.add(key)
+        return value
+      }
+    }
+  }
+  const terminal = name === 'run_command' || name === 'spawn_process'
+  const path = terminal ? undefined : take('path', 'file_path', 'filename', 'file')
+  const process = !context.truncated && processWords(context)
+  let command: string | undefined
+  if (process) {
+    shown.add('executable')
+    shown.add('arguments')
+    command = process.map(({ text }) => (needsQuotes(text) ? JSON.stringify(text) : text)).join(' ')
+  } else if (name !== 'spawn_process') command = take('command', 'cmd')
   const edit = editFields(context)
+  if (edit) {
+    shown.add(edit.before.field.slice(1))
+    shown.add(edit.after.field.slice(1))
+  }
+  const content = terminal || edit ? undefined : take('content', 'text', 'source')
+  const action = typeof fields.action === 'string' && fields.action
   const title = Object.hasOwn(actions, name) ? actions[name] : name
   return {
     title,
     name,
     args,
     path,
-    cwd,
     command,
     context,
     content,
     diff: edit && { previous: edit.before.text, next: edit.after.text },
-    summary: command || path || str('action', 'executable') || name,
+    summary: command || path || action || name,
+    remaining: Object.entries(fields).filter(([key]) => !shown.has(key)),
   }
 }

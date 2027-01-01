@@ -133,7 +133,6 @@ export function compose(
             summaries.set(item.text, item)
           break
         case 'section': {
-          if (item.label !== undefined && typeof item.label !== 'string') break
           const field = item.range.field
           const group = layouts.get(field) ?? []
           group.push(item)
@@ -147,12 +146,13 @@ export function compose(
           if (
             !Object.hasOwn(severity, item.level) ||
             typeof item.label !== 'string' ||
+            (item.related && !item.related.every((link) => validRange(original, link))) ||
             (item.detail !== undefined && typeof item.detail !== 'string') ||
             !item.label.trim()
           )
             break
           const r = item.range
-          const key = JSON.stringify([r?.field, r?.start, r?.end, item.label, item.detail])
+          const key = JSON.stringify([r?.field, r?.start, r?.end, item.related, item.label, item.detail])
           const previous = notes.get(key)
           if (!previous || severity[item.level] > severity[previous.level]) notes.set(key, item)
           break

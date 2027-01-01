@@ -27,8 +27,6 @@ export type Summary = Base & { kind: 'summary'; text: string }
 export type Section = Base & {
   kind: 'section'
   range: TextRange
-  indent?: number
-  label?: string
   // Adjacent literal arguments share one display row, without being re-tokenized.
   format?: 'argument'
 }
@@ -36,6 +34,8 @@ export type Highlight = Base & { kind: 'highlight'; range: TextRange; style: Tex
 export type Annotation = Base & {
   kind: 'annotation'
   range?: TextRange
+  // Other tokens that open this explanation without inheriting the emphasis.
+  related?: TextRange[]
   level: Level
   label: string
   detail?: string
@@ -68,10 +68,14 @@ export interface ReviewPlugin {
 export type FromPlugin<T> = T & { plugin: string }
 export type Contribution = FromPlugin<ReviewContribution>
 
-export type Fragment = { text: string; style?: TextStyle; level?: Level; changed?: boolean }
+export type Fragment = {
+  text: string
+  style?: TextStyle
+  level?: Level
+  notes?: Annotation[]
+  changed?: boolean
+}
 export type ReviewRow = {
-  label?: string
-  indent: number
   fragments: Fragment[]
   notes: Annotation[]
 }
@@ -94,6 +98,5 @@ export type Presentation = {
     blocks: { kind: DiffBlock['kind']; lines: (ReviewRow & { ending?: string })[] }[]
   }[]
   global: Annotation[]
-  targets: Annotation[]
 }
 export type ReviewModel = ReviewLayers & { view: Presentation }

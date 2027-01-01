@@ -1,22 +1,20 @@
-import type { ReviewContext, TextRange, TextStyle } from '../types.ts'
+import type { ReviewContext, ReviewContribution, TextRange, TextStyle } from '../types.ts'
 import { fieldOf, freezeTree } from './fields.ts'
 
 export type Token = { readonly text: string; readonly range: TextRange; readonly kind?: TextStyle }
 export type Statement = {
-  readonly range: TextRange
   readonly tokens: readonly Token[]
   readonly words: readonly Token[]
-  readonly pipe: boolean
 }
-type Script = { statements: readonly Statement[]; launcher?: string }
+type Script = { statements: readonly Statement[]; range: TextRange; launcher?: Token[] }
 const cache = new WeakMap<ReviewContext, Script | undefined>()
 
 export function literal(text: string) {
   return /^(['"]).*\1$/s.test(text) ? text.slice(1, -1) : text
 }
 
-export function processArgs({ tool }: ReviewContext) {
-  const { executable, arguments: argv } = tool.arguments
+export function processWords({ tool }: ReviewContext): Token[] | undefined {
+  const { executable, arguments: argv = [] } = tool.arguments
   if (
     tool.name === 'spawn_process' &&
     typeof executable === 'string' &&
@@ -24,25 +22,46 @@ export function processArgs({ tool }: ReviewContext) {
     argv.length <= 512 &&
     argv.every((v) => typeof v === 'string')
   )
-    return { executable, argv: argv as readonly string[] }
+    return [executable, ...argv].map((text, i) => ({
+      text,
+      range: {
+        field: i === 0 ? '/executable' : '/arguments/' + (i - 1),
+        start: 0,
+        end: text.length,
+      },
+    }))
+}
+
+export const needsQuotes = (arg: string) => !arg || /[\s"']/.test(arg)
+
+// An argv entry is already a literal value. Only a known -Command payload is script text.
+export function highlightArguments(words: readonly Token[]) {
+  const out: ReviewContribution[] = []
+  for (const [i, word] of words.entries()) {
+    out.push({ kind: 'section', range: word.range, format: 'argument' })
+    if (word.text && (!i || word.text.startsWith('-')))
+      out.push({ kind: 'highlight', range: word.range, style: i ? 'option' : 'command' })
+  }
+  return out
 }
 
 function scriptSource(
   context: ReviewContext,
-): { field: string; text: string; launcher?: string } | undefined {
+): { field: string; text: string; launcher?: Token[] } | undefined {
   if (context.tool.name === 'run_command') return fieldOf(context, '/command', '/cmd')
-  const proc = processArgs(context)
-  if (!proc || !/(?:^|[\\/])pwsh(?:\.exe)?$/i.test(proc.executable)) return
-  const { executable, argv } = proc
+  const words = processWords(context)
+  if (!words || !/(?:^|[\\/])pwsh(?:\.exe)?$/i.test(words[0].text)) return
   if (
-    argv.length >= 2 &&
-    /^-(?:command|c)$/i.test(argv.at(-2)!) &&
-    argv.slice(0, -2).every((flag) => /^-(?:noprofile|nop|nologo|noninteractive)$/i.test(flag))
+    words.length >= 3 &&
+    /^-(?:command|c)$/i.test(words.at(-2)!.text) &&
+    words
+      .slice(1, -2)
+      .every((flag) => /^-(?:noprofile|nop|nologo|noninteractive)$/i.test(flag.text))
   )
     return {
-      field: '/arguments/' + (argv.length - 1),
-      text: argv.at(-1)!,
-      launcher: [executable, ...argv.slice(0, -1)].join(' '),
+      field: words.at(-1)!.range.field,
+      text: words.at(-1)!.text,
+      launcher: words.slice(0, -1),
     }
 }
 
@@ -51,7 +70,16 @@ export function scriptOf(context: ReviewContext): Script | undefined {
   if (!cache.has(context)) {
     const input = scriptSource(context)
     const statements = input && scan(input.field, input.text)
-    cache.set(context, statements ? freezeTree({ statements, launcher: input.launcher }) : undefined)
+    cache.set(
+      context,
+      input && statements
+        ? freezeTree({
+            statements,
+            range: { field: input.field, start: 0, end: input.text.length },
+            launcher: input.launcher,
+          })
+        : undefined,
+    )
   }
   return cache.get(context)
 }
@@ -60,31 +88,29 @@ const keywords =
   /^(?:if|elseif|else|foreach|for|while|do|switch|function|param|return|exit|throw|try|catch|finally|break|continue)$/i
 const pairs: Record<string, string> = { '(': ')', '[': ']', '{': '}' }
 
-// Display-only scanning. Split at top-level separators and keep their spelling.
+// Statement boundaries help identify command positions, never determine line breaks.
 // An incomplete quote, script block or stop-parsing token falls back to the original.
 function scan(field: string, source: string): Statement[] | undefined {
   const steps: Statement[] = []
   const stack: string[] = []
-  let row: { tokens: Token[]; pipe: boolean } = { tokens: [], pipe: false }
+  let tokens: Token[] = []
   let words: Token[] = []
   let i = 0
   let start = 0
   let count = 0
   function add(text: string, kind?: Token['kind'], word = false) {
     const token: Token = { text, kind, range: { field, start, end: start + text.length } }
-    row.tokens.push(token)
+    tokens.push(token)
     if (word && !stack.length) words.push(token)
   }
   function flush() {
-    if (row.tokens.at(-1)?.text.trim() === '') row.tokens.pop()
-    if (row.tokens.length) {
+    if (tokens.length) {
       const offset = words[0]?.kind === 'variable' && words[1]?.text === '=' ? 2 : 0
-      const invoked = row.tokens.some((t) => t.kind === 'operator' && t.text === '&')
+      const invoked = tokens.some((t) => t.kind === 'operator' && t.text === '&')
       const args = words[offset]?.kind === 'string' && !invoked ? [] : words.slice(offset)
-      const range = { field, start: row.tokens[0].range.start, end: row.tokens.at(-1)!.range.end }
-      steps.push({ ...row, words: args, range })
+      steps.push({ tokens, words: args })
     }
-    row = { tokens: [], pipe: false }
+    tokens = []
     words = []
   }
   while (i < source.length) {
@@ -95,7 +121,6 @@ function scan(field: string, source: string): Statement[] | undefined {
       while (i < source.length && /\s/.test(source[i])) i++
       const space = source.slice(start, i)
       if (!stack.length && /[\r\n]/.test(space) && words.length) flush()
-      else if (row.tokens.length) add(space)
       continue
     }
     if (c === '#') {
@@ -140,10 +165,7 @@ function scan(field: string, source: string): Statement[] | undefined {
     if (c === ';' || c === '|' || c === '&') {
       const op = c !== ';' && source[i + 1] === c ? c + c : c
       i += op.length
-      if (!stack.length && op !== ';' && op !== '&') {
-        if (words.length) flush()
-        row.pipe = op === '|'
-      }
+      if (!stack.length && op !== ';' && op !== '&' && words.length) flush()
       add(op, 'operator')
       if (!stack.length && (op === ';' || (op === '&' && words.length))) flush()
       continue

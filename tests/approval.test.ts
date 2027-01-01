@@ -27,28 +27,86 @@ function script(command: string) {
 }
 const text = (row: ReviewRow) => row.fragments.map((t) => t.text).join('')
 const note = (line: string) => script(line)[0].notes[0]
+const preview = (name: string, args: Record<string, unknown>) =>
+  describeRequest({ call: { name, arguments: args } } as Parameters<typeof describeRequest>[0])
 
-test('PowerShell keeps pipeline stages together, preserving chain operators and redirection', () => {
-  const steps = script(
-    'Get-ChildItem 2>&1 |\r\n Where-Object { $_.Name -match ";"; $_ } | Select-Object Name && git diff || git status',
-  )
-  assert.deepEqual(
-    steps.map((s) => !!s.indent),
-    [false, true, true, false, false],
-  )
-  assert.deepEqual(steps.map(text), [
-    'Get-ChildItem 2>&1',
-    '|\r\n Where-Object { $_.Name -match ";"; $_ }',
-    '| Select-Object Name',
-    '&& git diff',
-    '|| git status',
+test('only the displayed fields are omitted from the parameter list, including aliases', () => {
+  const other = {
+    working_directory: 'D:\\开发\\' + '目录'.repeat(200),
+    expected_runtime_milliseconds: 0,
+    cmd: 'git status',
+    path: 'dir',
+    content: '',
+    extra: { values: [null, false, 4] },
+    old_text: 'before',
+    new_text: 'after',
+  }
+  const request = preview('run_command', { command: 'git status', ...other })
+  assert.equal(request.command, 'git status')
+  assert.deepEqual(request.remaining, Object.entries(other))
+  assert.equal(enhance(request.context)?.view.edits.length, 0)
+  const edit = preview('str_replace_edit', {
+    file_path: 'main.ts',
+    old_str: 'x',
+    new_string: '',
+    old_text: 'y',
+    replace_all: false,
+  })
+  assert.equal(edit.path, 'main.ts')
+  assert.deepEqual(edit.diff, { previous: 'x', next: '' })
+  assert.deepEqual(edit.remaining, [
+    ['old_text', 'y'],
+    ['replace_all', false],
   ])
-  assert.equal(steps[3].notes[0]?.label, '比较差异')
   assert.deepEqual(
-    script('Get-Item a\n| Select-Object Name').map((s) => !!s.indent),
-    [false, true],
+    preview('write_file', { path: 'a', content: 'text', overwrite: false }).remaining,
+    [['overwrite', false]],
   )
-  assert.equal(script('Get-Item a ' + '\x60' + '\n  -Force').length, 1)
+  assert.deepEqual(
+    preview('run_command', { cmd: 'echo --% literal', environment: null }).remaining,
+    [['environment', null]],
+  )
+})
+
+test('spawn arguments stay visible even when no plugin matches the executable', () => {
+  const fallback = preview('spawn_process', {
+    executable: 'other.exe',
+    arguments: ['a b', '', '--arg', 'git status'],
+    tty: false,
+  })
+  assert.equal(enhance(fallback.context), undefined)
+  assert.equal(fallback.command, 'other.exe "a b" "" --arg "git status"')
+  assert.deepEqual(fallback.remaining, [['tty', false]])
+  const direct = preview('spawn_process', {
+    executable: 'git',
+    arguments: ['status'],
+    environment: ['A=1'],
+  })
+  assert.deepEqual(enhance(direct.context)?.view.rows.map(text), [direct.command])
+  assert.deepEqual(direct.remaining, [['environment', ['A=1']]])
+  assert.equal(preview('spawn_process', { executable: 'pwsh' }).command, 'pwsh')
+  const malformed = preview('spawn_process', { executable: 'git', arguments: [false] })
+  assert.equal(malformed.command, undefined)
+  assert.deepEqual(JSON.parse(malformed.args), { executable: 'git', arguments: [false] })
+})
+
+test('PowerShell keeps one original text including tabs, newlines, chains and redirection', () => {
+  const command =
+    '  Get-ChildItem 2>&1 |\r\n\tWhere-Object { $_.Name -match ";"; $_ } | Select-Object Name && git diff || git status  \r\n'
+  const rows = script(command)
+  assert.deepEqual(rows.map(text), [command])
+  assert.deepEqual(
+    rows[0].notes.map((n) => n.label),
+    ['比较差异', '查看状态'],
+  )
+  for (const token of ['2>&1', '|', '&&', '||'])
+    assert.ok(rows[0].fragments.some((t) => t.style === 'operator' && t.text === token))
+  for (const raw of [
+    'Get-Item a\n| Select-Object Name',
+    'Get-Item a \x60\n  -Force',
+    ' \r\ngit status;  # 🪼\n',
+  ])
+    assert.deepEqual(script(raw).map(text), [raw])
 })
 
 test('text resembling a command in prose, comments, quotes and here-strings stays text', () => {
@@ -63,7 +121,10 @@ test('text resembling a command in prose, comments, quotes and here-strings stay
       'Write-Output a\x60;b; git status',
     ].join('\n'),
   )
-  assert.deepEqual(steps.map((s) => s.notes[0]?.label).filter(Boolean), ['创建提交', '查看状态'])
+  assert.deepEqual(
+    steps[0].notes.map((n) => n.label),
+    ['创建提交', '查看状态'],
+  )
   assert.ok(steps[0].fragments.some((t) => t.style === 'comment'))
   assert.ok(steps[0].fragments.some((t) => t.style === 'string'))
   assert.equal(note('Write-Output "git push --force"'), undefined)
@@ -104,7 +165,34 @@ test('Git decorators run only at a command position and distinguish flags by sub
   assert.equal(note('git push https://name@example.invalid/project main')?.label, '远程推送')
 })
 
-test('spawned Git keeps literal argv distinct, and only simple pwsh -Command payloads are split', () => {
+test('Git and PowerShell hints stay attached to their own tokens in a chained command', () => {
+  const raw =
+    'git -C "D:\\repo" status && git reset --hard HEAD; Remove-Item -Force a; git clean -ndx'
+  const row = script(raw)[0]
+  assert.equal(text(row), raw)
+  assert.deepEqual(
+    row.fragments.filter((f) => f.notes).map((f) => [f.text, f.notes?.[0].label]),
+    [
+      ['git', '查看状态'],
+      ['status', '查看状态'],
+      ['git', '硬重置工作区'],
+      ['reset', '硬重置工作区'],
+      ['--hard', '硬重置工作区'],
+      ['Remove-Item', '删除项目'],
+      ['-Force', '强制选项'],
+      ['git', '清理未跟踪文件预演'],
+      ['clean', '清理未跟踪文件预演'],
+    ],
+  )
+  assert.deepEqual(
+    row.fragments.filter((f) => f.level === 'warning').map((f) => f.text),
+    ['--hard', 'Remove-Item'],
+  )
+  assert.equal(script('git commit -m "git push --force"')[0].notes.length, 1)
+  assert.equal(script('git unknown --force')[0].notes.length, 0)
+})
+
+test('spawned Git preserves literal argv and pwsh shows the launcher and unmodified script', () => {
   const spawn = (executable: string, argv: string[]) =>
     enhance(request('spawn_process', { executable, arguments: argv }))
   const git = spawn('git.exe', ['commit', '-m', 'hello; git clean -fd', ''])
@@ -115,8 +203,16 @@ test('spawned Git keeps literal argv distinct, and only simple pwsh -Command pay
   assert.equal(text(rows[0]), 'git.exe commit -m "hello; git clean -fd" ""')
   assert.equal(git.annotations[0].range?.field, '/arguments/0')
   const ps = spawn('pwsh.exe', ['-NoProfile', '-Command', 'git status; git add .'])
-  assert.ok(ps && ps.sections.length === 2)
-  assert.equal(ps.sections[0].range.field, '/arguments/2')
+  assert.ok(ps)
+  assert.deepEqual(ps.view.rows.map(text), [
+    'pwsh.exe -NoProfile -Command',
+    'git status; git add .',
+  ])
+  assert.equal(ps.sections.at(-1)!.range.field, '/arguments/2')
+  assert.deepEqual(
+    git.view.rows[0].fragments.filter((f) => f.notes).map((f) => f.text),
+    ['git.exe', 'commit'],
+  )
   assert.equal(spawn('pwsh', ['-File', 'build.ps1']), undefined)
   assert.equal(spawn('other.exe', ['git', 'push']), undefined)
 })
@@ -166,7 +262,10 @@ test('plain text diff preserves empty replacements, line endings, spaces and Uni
   assert.equal(editReview('abc', 'abc')!.removed, 0)
   assert.equal(editReview('a\n'.repeat(500), 'b\n'.repeat(500)), undefined)
   const request = describeRequest({
-    call: { name: 'str_replace_edit', arguments: { path: 'demo.txt', old_text: before, new_text: '' } },
+    call: {
+      name: 'str_replace_edit',
+      arguments: { path: 'demo.txt', old_text: before, new_text: '' },
+    },
   } as Parameters<typeof describeRequest>[0])
   assert.equal(enhance(request.context)?.diffs[0].before, '/old_text')
   assert.equal(request.diff?.next, '')
@@ -185,20 +284,27 @@ test('flat plugins share a single source scan and compose independently of regis
   const input = run("Write-Output '本地🪼'; git push --force origin main")
   const review = enhance(input, [powershell, git])!
   assert.deepEqual(review, enhance(input, [git, powershell]))
-  assert.deepEqual(
-    review.summaries.map((s) => s.plugin),
-    ['powershell', 'git'],
-  )
-  assert.equal(review.summary?.text, 'PowerShell 7 · 2 段')
-  assert.equal(review.sections.length, 2)
+  assert.deepEqual(review.summaries, [])
+  assert.equal(review.sections.length, 1)
+  assert.deepEqual(review.view.rows.map(text), [input.tool.arguments.command])
   const warning = review.annotations.find((a) => a.level === 'warning')!
   const range = warning.range!
   assert.equal(warning.plugin, 'git')
   assert.equal(source(review.original, range.field)?.slice(range.start, range.end), '--force')
   assert.ok(
-    review.view.rows[1].fragments.some(
+    review.view.rows[0].fragments.some(
       (f) => f.text === '--force' && f.style === 'option' && f.level === 'warning',
     ),
+  )
+  assert.deepEqual(
+    review.view.rows[0].fragments
+      .filter((f) => f.notes?.includes(warning))
+      .map((f) => [f.text, f.level]),
+    [
+      ['git', undefined],
+      ['push', undefined],
+      ['--force', 'warning'],
+    ],
   )
   assert.equal(enhance(input, [git])?.annotations[0].label, '强制推送 · origin/main')
   assert.equal(enhance(input, [powershell])?.annotations.length, 0)
@@ -242,7 +348,7 @@ test('summary priority, complete per-field layouts and deduplication are indepen
   const view = m.view
   assert.deepEqual(view.rows.map(text), ['one;', 'two'])
   assert.equal(view.global[0].label, 'global')
-  assert.deepEqual(view.targets.map((n) => n.label).sort(), ['another', 'same'])
+  assert.deepEqual(view.rows[1].fragments[0].notes?.map((n) => n.label).sort(), ['another', 'same'])
   assert.ok(view.rows[1].notes.every((n) => n.level === 'warning'))
   assert.equal(view.rows[1].notes.length, 2)
   assert.equal(text(enhance(input, [invalid])!.view.rows[0]), 'one; two')
@@ -304,7 +410,7 @@ test('file diffs preserve overlays, reject invented text and outrank plain secti
       (f) => f.text === '80' && f.style === 'number' && f.changed && f.level === 'warning',
     ),
   )
-  assert.equal(view.targets[0].label, 'check')
+  assert.equal(row.fragments.find((f) => f.level === 'warning')?.notes?.[0].label, 'check')
 })
 
 test('plugins cannot change the caller or another plugin’s input, and truncated calls bypass all plugins', () => {

@@ -1,12 +1,13 @@
 import { useState } from 'react'
-import type { Annotation, Fragment, Presentation, ReviewRow } from '../types'
+import type { Annotation, Fragment, Presentation } from '../types'
+import { Hint } from './Hint'
 
 function Text({ fragments }: { fragments: Fragment[] }) {
-  return fragments.map(({ text, style, level, changed }, i) => {
+  return fragments.map(({ text, style, level, notes, changed }, i) => {
     const content = changed ? <mark key={i}>{text}</mark> : text
-    return style || level ? (
+    return style || notes ? (
       <span key={i} data-token={style} data-emphasis={level}>
-        {content}
+        {notes ? <Hint tip={<Notes notes={notes} />}>{content}</Hint> : content}
       </span>
     ) : (
       content
@@ -14,70 +15,24 @@ function Text({ fragments }: { fragments: Fragment[] }) {
   })
 }
 
-export function Notes({ notes, selected }: { notes: Annotation[]; selected?: Annotation }) {
+export function Notes({ notes }: { notes: Annotation[] }) {
   return notes.map((note, i) => (
-    <span
-      className="command-note"
-      key={i}
-      data-tone={note.level}
-      data-active={selected === note || undefined}
-    >
+    <span className="command-note" key={i} data-tone={note.level}>
       {note.label}
-      {note.detail && <span className="note-detail"> · {note.detail}</span>}
+      {note.detail && <small>{note.detail}</small>}
     </span>
   ))
 }
 
-function tone(notes: Annotation[]) {
-  return notes.some((n) => n.level === 'warning')
-    ? 'warning'
-    : notes.some((n) => n.level === 'notice')
-      ? 'notice'
-      : undefined
-}
-
-function Sections({ rows, selected }: { rows: ReviewRow[]; selected?: Annotation }) {
-  let number = 0
-  return (
-    <div className="command-list">
-      {rows.map(({ label, indent, fragments, notes }, i) => (
-        <div
-          key={i}
-          className={'command-row' + (indent ? ' pipe' : '')}
-          style={indent ? { paddingLeft: 10 * Math.min(4, indent) } : undefined}
-          data-tone={tone(notes)}
-          data-current={(!!selected && notes.includes(selected)) || undefined}
-        >
-          <span className="command-no" aria-hidden>
-            {indent ? '' : ++number}
-          </span>
-          <div className="command-body">
-            {label && <small>{label}</small>}
-            <pre>
-              <Text fragments={fragments} />
-            </pre>
-            <Notes notes={notes} selected={selected} />
-          </div>
-        </div>
-      ))}
-    </div>
-  )
-}
-
 type Block = Presentation['edits'][number]['blocks'][number]
-function Rows({ kind, lines, selected }: Block & { selected?: Annotation }) {
-  return lines.map(({ fragments, notes, ending }, i) => (
-    <div
-      key={i}
-      className={'edit-row ' + kind}
-      data-current={(!!selected && notes.includes(selected)) || undefined}
-    >
+function Rows({ kind, lines }: Block) {
+  return lines.map(({ fragments, ending }, i) => (
+    <div key={i} className={'edit-row ' + kind}>
       <span aria-hidden>{kind === 'add' ? '+' : kind === 'remove' ? '−' : ' '}</span>
       <code>
         <Text fragments={fragments} />
         {ending && <small>{ending}</small>}
       </code>
-      <Notes notes={notes} selected={selected} />
     </div>
   ))
 }
@@ -92,10 +47,14 @@ function Unchanged({ lines }: Pick<Block, 'lines'>) {
   )
 }
 
-export function Content({ view, selected }: { view: Presentation; selected?: Annotation }) {
+export function Content({ view }: { view: Presentation }) {
   return (
     <>
-      {!!view.rows.length && <Sections rows={view.rows} selected={selected} />}
+      {view.rows.map(({ fragments }, i) => (
+        <pre className="command" key={i}>
+          <Text fragments={fragments} />
+        </pre>
+      ))}
       {view.edits.map((edit) => (
         <div className="edit-lines" key={edit.before}>
           {view.edits.length > 1 && (
@@ -105,7 +64,7 @@ export function Content({ view, selected }: { view: Presentation; selected?: Ann
           )}
           {edit.blocks.map(({ kind, lines }, i) => {
             if (kind !== 'same' || lines.length <= 6 || lines.some((l) => l.notes.length))
-              return <Rows key={i} kind={kind} lines={lines} selected={selected} />
+              return <Rows key={i} kind={kind} lines={lines} />
             return (
               <div key={i}>
                 <Rows kind={kind} lines={lines.slice(0, 2)} />

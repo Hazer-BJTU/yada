@@ -30,6 +30,7 @@ export function fieldOf(context: ReviewContext, ...fields: string[]) {
 
 // The plain preview and diff must refer to the same two fields, including empty replacements.
 export function editFields(context: ReviewContext) {
+  if (context.tool.name === 'run_command' || context.tool.name === 'spawn_process') return
   const before = fieldOf(context, '/old_str', '/old_string', '/old_text')
   const after = fieldOf(context, '/new_str', '/new_string', '/new_text')
   if (before && after) return { before, after }
